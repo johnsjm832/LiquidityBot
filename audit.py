@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
-def inspect_day(path):
+def read_day(path):
     match = re.fullmatch(r"([A-Z0-9]+)-1m-(\d{4}-\d{2}-\d{2})\.zip", path.name)
     if not match:
         raise ValueError("expected SYMBOL-1m-YYYY-MM-DD.zip")
@@ -34,6 +34,7 @@ def inspect_day(path):
             raise ValueError("unexpected daily CSV layout")
         data = archive.read(members[0]).decode("ascii")
 
+    bars = []
     window = deque(maxlen=3)
     gaps = {"bullish": 0, "bearish": 0}
     count = 0
@@ -47,6 +48,7 @@ def inspect_day(path):
         opening, high, low, close, volume = map(Decimal, row[1:6])
         if not (0 < low <= min(opening, close) <= max(opening, close) <= high):
             raise ValueError(f"row {i+1}: inconsistent OHLC")
+        bars.append((start + i * 60, high, low, close))
         window.append((high, low))
         if len(window) == 3:
             first_high, first_low = window[0]
@@ -56,7 +58,15 @@ def inspect_day(path):
     if count != 1440:
         raise ValueError(f"expected 1440 minutes, received {count}")
     return dict(status="pass", source="binance-spot", symbol=symbol, utc_day=day,
-                bars=count, sha256=digest, within_day_fvg=gaps)
+                bars=count, sha256=digest, within_day_fvg=gaps), bars
+
+
+def inspect_day(path):
+    return read_day(path)[0]
+
+
+ARCHIVE_ERRORS = (OSError, ValueError, InvalidOperation, csv.Error, zipfile.BadZipFile,
+                  RuntimeError, zlib.error, EOFError)
 
 
 def main():
@@ -65,8 +75,7 @@ def main():
     args = parser.parse_args()
     try:
         result = inspect_day(args.archive)
-    except (OSError, ValueError, InvalidOperation, csv.Error, zipfile.BadZipFile,
-            RuntimeError, zlib.error, EOFError) as error:
+    except ARCHIVE_ERRORS as error:
         print(json.dumps(dict(status="fail", reason=str(error))))
         return 1
     print(json.dumps(result, sort_keys=True))

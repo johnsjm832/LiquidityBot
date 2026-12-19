@@ -1,0 +1,16 @@
+# Working agreement
+
+Read STATUS.md first. Load only the files needed for the current task.
+
+| Task | Entry point |
+| --- | --- |
+| Source rules and pattern definitions | audit.py |
+| Offline regression tests | test_audit.py |
+| Real archive checks | smoke.sh |
+| Usage | README.md |
+
+Development owns code, tests and evidence updates. Run python3 -m unittest -v before submitting changes. Update this index when adding modules. Keep private settings, raw market data and account information outside Git.
+
+Reporting is read-only. Cite the branch, commit, observation time and data window. Distinguish test results from deployed health and market performance. Mark inaccessible infrastructure unknown. Never infer continuous monitoring from a manual run.
+
+Keep research independent of brokers. Do not add order submission or deployment as part of data research.

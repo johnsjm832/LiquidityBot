@@ -1,5 +1,9 @@
 # Research status · 2026-12-20
 
+## Build 8 · portfolio engine
+
+The new engine separates signal decisions from entries, exits and shared account limits. It runs offline and leaves prior study results intact. No strategy was selected or deployed.
+
 ## Active research · Build 7
 
 Research only. All 63 tests passed locally. Coverage now spans September 2025 through May 2026. The previously selected filters lost 5.13R on QQQ, 24.59R on SPY and 0.46R on BTC in the earlier September–November sample with Build 6 cost assumptions. That historical extension is not a forward test.

@@ -4,6 +4,7 @@ Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier 
 
 | Task | Entry point |
 | --- | --- |
+| Strategy interface and portfolio simulation | engine.py, test_engine.py |
 | Historical spread and gap checks | calibration.py, test_calibration.py, calibration_results.json |
 | Active universe and session inputs | core_data.py, core_pins.json |
 | Instrument-specific comparison | core.py, test_core.py, core_results.json |

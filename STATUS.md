@@ -1,6 +1,6 @@
 # Research status · 2026-12-20
 
-Python 3.12 manual validation. All 27 offline tests passed. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
+Python 3.12 manual validation. All 41 tests passed with local archives present. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
 
 | Inclusive UTC dates | Bars | Session-side events |
 | --- | ---: | ---: |
@@ -20,6 +20,19 @@ With the README example, 70 session-side events across 51,840 bars yielded 68 gr
 | FVG | 17 | 18 | 22 | 11 |
 | IFVG | 8 | 37 | 13 | 10 |
 
+## Build 4 review and offline execution
+
+The previous sample report reproduced byte for byte after fixing two edge cases. Unfinished windows remain pending and an opposite repeat sweep can disqualify a fresh sweep on the same bar.
+
+The simulator used the README examples. The extension adds 21 daily archives (30,240 minutes) across the same three pairs. Fresh extension downloads matched the local ledger byte for byte. Across both batches, 8 of 22 entries were hypothetical shorts. Results are descriptive and include overlapping exposure across symbols.
+
+| Batch | Confirmations | Trades | Gross R | Net at 3 bps/side | Net at 7 bps/side | Net at 12 bps/side |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 25 | 15 | -0.041 | -3.165 | -7.330 | -12.536 |
+| Nov 4–10 | 13 | 7 | +2.347 | +0.732 | -1.420 | -4.111 |
+
+These short samples serve regression testing. The second batch is adjacent to previous observations and has already been inspected. Reserve untouched data for evaluation. No demonstrated edge.
+
 ## Source review
 
 - [Binance](https://github.com/binance/binance-public-data) documents the timestamp switch and checksum convention. Verified scope is limited to the samples above.
@@ -30,7 +43,7 @@ With the README example, 70 session-side events across 51,840 bars yielded 68 gr
 ## Next milestones
 
 1. Check equity permissions, session calendars and timestamp semantics before importing equity data.
-2. Define overlap handling and benchmark against matched non-sweep windows before comparing outcomes.
-3. Freeze rules before chronological holdouts. Include spread, fees, slippage and conservative same-bar fills. Keep simulation offline.
+2. Benchmark against matched non-sweep windows. Measure the effect of delayed entries and actual bid/ask costs.
+3. Freeze rules before chronological holdouts. Keep simulation offline.
 
 No deployment or scheduled reports are configured by this build.

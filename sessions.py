@@ -34,16 +34,24 @@ def scan(bars, hours):
         elif watch <= h < stop:
             if len(levels) != 2:
                 raise ValueError("missing reference session")
+            hits = []
             for name, level in levels.items():
                 for side, trigger in (
                     ("high", high > level["high"] > close),
                     ("low", low < level["low"] < close),
                 ):
-                    key = (name, side)
-                    if trigger and key not in seen:
-                        seen.add(key)
-                        events.append(dict(session=name, side=side,
-                                           confirmed_at_utc_seconds=stamp + 60))
+                    if trigger:
+                        hits.append((name, side))
+            # A repeat breach can still make a fresh opposite sweep ambiguous.
+            conflict = len({side for _, side in hits}) > 1
+            for name, side in hits:
+                key = (name, side)
+                if key not in seen:
+                    seen.add(key)
+                    event = dict(session=name, side=side, confirmed_at_utc_seconds=stamp + 60)
+                    if conflict:
+                        event["conflict"] = True
+                    events.append(event)
             continue
         else:
             continue

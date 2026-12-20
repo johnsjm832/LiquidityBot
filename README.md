@@ -60,3 +60,21 @@ These parameters are test inputs. The sample dates are selected for engineering 
 5. Times are UTC seconds at candle close. Each markout links to a zero-based trial index in the same archive. It measures the signed close-to-close change in basis points over the requested minutes, using the confirmation close as reference. Missing end prices produce null. Follow-up can extend beyond the watch window within the UTC file.
 
 Markouts describe subsequent market movement. They assume no fills, fees or position sizes. Overlapping observations can share the same price path. Do not aggregate them into portfolio returns.
+
+## Offline execution scenarios
+
+Run both commands from the repository root. To use local files, add the positional argument data immediately after simulate.py. With no directory, each command downloads the selected archives into temporary storage. The pinned integration test runs when local archives are present.
+
+```sh
+mkdir -p reports
+python3 simulate.py --hours 20 2 3 8 9 12 --ttl 30 --hold 30 --fee 5 --spread 2 --slip 1 > reports/base.json
+python3 simulate.py --extension --hours 20 2 3 8 9 12 --ttl 30 --hold 30 --fee 5 --spread 2 --slip 1 > reports/extension.json
+```
+
+The first command uses the original sample. The second uses November 4–10, 2025 alone. These are engineering scenarios. All time windows and costs are illustrative.
+
+- Enter at the next minute open after confirmation with zero modeled latency. Use the sweep candle extreme as the stop. Reject an entry at or beyond its stop or a nonpositive target. No stop monitoring occurs before entry.
+- One position per symbol. Reject simultaneous opposing confirmations. Combine simultaneous eligible same-direction confirmations using the earliest sweep for the stop. Each contributing sweep can fund only one entry. Ignore new confirmations while a trade is open. Different symbols can overlap.
+- Set a gross 2R target. One R is the absolute entry-to-stop distance. At each open, adverse gaps fill at the open and favorable gaps are capped at target. If neither level was crossed at the open, a bar touching both levels counts as a stop. Exit at the last close of the holding period or observation window, whichever comes first. Entry at cutoff is excluded.
+- Costs in basis points apply to each side's raw price. The per-side rate is fee plus half the full spread plus slippage. Gross and net R are sums of unit-risk observations. No compounding, account sizing, quote data, borrowing, tick rounding, queue or liquidity model. Shorts on spot bars are hypothetical. Actual fills could differ materially.
+- Ledger times use UTC seconds. Exit times identify the bar containing the exit. Trial indices refer to the corresponding day's signal list. Every confirmed trial contributes to one trade or one skip reason. To repeat cost stress checks, set spread and slip to zero and use 0, 3, 7 or 12 as the all-in fee per side.

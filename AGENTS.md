@@ -8,7 +8,8 @@ Read STATUS.md first. Load only the files needed for the current task.
 | New York session levels and sweeps | sessions.py |
 | Post-sweep state transitions | signals.py |
 | Event study and forward observations | study.py |
-| Offline regression tests | test_audit.py, test_sessions.py, test_signals.py |
+| Offline execution scenarios | simulate.py, extension_pins.json |
+| Regression tests | test_audit.py, test_sessions.py, test_signals.py, test_simulate.py |
 | Pinned multi-day checks | replay.py, sample_pins.json |
 | Real archive checks | smoke.sh |
 | Usage | README.md |

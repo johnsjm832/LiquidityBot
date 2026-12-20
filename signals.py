@@ -49,7 +49,7 @@ def study(bars, sweeps, stop, ttl):
         batch = list(group)
         sides = {s["side"] for s in batch}
         setup = dict(sweep=time, sessions=sorted({s["session"] for s in batch}))
-        if len(sides) != 1:
+        if len(sides) != 1 or any(s.get("conflict") for s in batch):
             results.append(dict(**setup, state="ambiguous"))
             continue
         direction = "long" if sides == {"low"} else "short"
@@ -57,7 +57,10 @@ def study(bars, sweeps, stop, ttl):
         future = [bar for bar in bars if time <= bar[0] < deadline]
         for method in ("FVG", "IFVG"):
             log = list(trace(future, direction, method, deadline))
-            state = log[-1]["state"] if log else "expired"
+            if log:
+                state = log[-1]["state"]
+            else:
+                state = "expired" if deadline <= time else "pending"
             results.append(dict(**setup, direction=direction, method=method,
                                 deadline=deadline, state=state, history=log))
     return results

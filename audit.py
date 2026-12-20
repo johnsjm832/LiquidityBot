@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
-def read_day(path):
+def read_market(path):
     match = re.fullmatch(r"([A-Z0-9]+)-1m-(\d{4}-\d{2}-\d{2})\.zip", path.name)
     if not match:
         raise ValueError("expected SYMBOL-1m-YYYY-MM-DD.zip")
@@ -35,6 +35,7 @@ def read_day(path):
         data = archive.read(members[0]).decode("ascii")
 
     bars = []
+    opens = {}
     window = deque(maxlen=3)
     gaps = {"bullish": 0, "bearish": 0}
     count = 0
@@ -48,6 +49,7 @@ def read_day(path):
         opening, high, low, close, volume = map(Decimal, row[1:6])
         if not (0 < low <= min(opening, close) <= max(opening, close) <= high):
             raise ValueError(f"row {i+1}: inconsistent OHLC")
+        opens[start + i * 60] = opening
         bars.append((start + i * 60, high, low, close))
         window.append((high, low))
         if len(window) == 3:
@@ -58,7 +60,12 @@ def read_day(path):
     if count != 1440:
         raise ValueError(f"expected 1440 minutes, received {count}")
     return dict(status="pass", source="binance-spot", symbol=symbol, utc_day=day,
-                bars=count, sha256=digest, within_day_fvg=gaps), bars
+                bars=count, sha256=digest, within_day_fvg=gaps), bars, opens
+
+
+def read_day(path):
+    info, bars, _ = read_market(path)
+    return info, bars
 
 
 def inspect_day(path):

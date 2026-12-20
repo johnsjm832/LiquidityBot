@@ -74,3 +74,20 @@ class Observations(unittest.TestCase):
         trials.append(dict(state="expired"))
         self.assertEqual([x["gross_bps"] for x in markouts(trials, data, 1)], [100, -100])
         self.assertIsNone(markouts(trials, data, 2)[0]["gross_bps"])
+
+
+class ReviewRegression(unittest.TestCase):
+    def test_unfinished_window_does_not_expire(self):
+        event = dict(session="asia", side="low", confirmed_at_utc_seconds=60)
+        result = study(bars(*UP), [event], 600, 5)
+        self.assertEqual([x["state"] for x in result], ["pending", "pending"])
+
+    def test_repeat_can_conflict_with_new_side(self):
+        from sessions import scan
+        from test_sessions import day_bars, HOURS
+        data = day_bars("2025-01-01")
+        data[840] = (data[840][0], 108, 99, 100)
+        data[841] = (data[841][0], 110, 90, 100)
+        events = scan(data, HOURS)["sweeps"]
+        self.assertEqual(len(events), 4)
+        self.assertEqual(study(data, events, data[850][0], 5)[-1]["state"], "ambiguous")

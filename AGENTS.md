@@ -1,0 +1,25 @@
+# Working agreement
+
+Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier experiments for regression only. Load only the files needed for the current task.
+
+| Task | Entry point |
+| --- | --- |
+| Historical spread and gap checks | calibration.py, test_calibration.py, calibration_results.json |
+| Active universe and session inputs | core_data.py, core_pins.json |
+| Instrument-specific comparison | core.py, test_core.py, core_results.json |
+| Source rules and pattern definitions | audit.py |
+| New York session levels and sweeps | sessions.py |
+| Post-sweep state transitions | signals.py |
+| Event study and forward observations | study.py |
+| Offline execution scenarios | simulate.py, extension_pins.json |
+| Split comparison, controls and position sizing | research.py, monthly.py, monthly_pins.json |
+| Regression tests | test_audit.py, test_sessions.py, test_signals.py, test_simulate.py, test_research.py |
+| Pinned multi-day checks | replay.py, sample_pins.json |
+| Real archive checks | smoke.sh |
+| Usage | README.md |
+
+Development owns code, tests and evidence updates. Run python3 -m unittest -v before submitting changes. Update this index when adding modules. Keep private settings, raw market data and account information outside Git.
+
+Reporting is read-only. Cite the branch, commit, observation time and data window. Distinguish test results from deployed health and market performance. Mark inaccessible infrastructure unknown. Never infer continuous monitoring from a manual run.
+
+Keep research independent of brokers. Do not add order submission or deployment as part of data research.

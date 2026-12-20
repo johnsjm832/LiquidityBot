@@ -1,0 +1,94 @@
+# Research status · 2026-12-20
+
+## Active research · Build 7
+
+Research only. All 63 tests passed locally. Coverage now spans September 2025 through May 2026. The previously selected filters lost 5.13R on QQQ, 24.59R on SPY and 0.46R on BTC in the earlier September–November sample with Build 6 cost assumptions. That historical extension is not a forward test.
+
+| Symbol | Complete mornings | Missing minutes | Additional usable setups |
+| --- | ---: | ---: | ---: |
+| QQQ | 134/187 | 111 | 19 |
+| SPY | 175/187 | 19 | 7 |
+| BTC | 273/273 | 0 | 0 |
+
+March–May comparison on the original ETF trades only. All 65 trades had usable quote pairs. Entries and scheduled exits use minute boundaries. Stops and targets use the first matching print in the exit minute. IEX spread estimates are single-venue sensitivity checks, with no guarantee of fills.
+
+| Symbol | Trades | Original net R | Half-spread per leg | Plus 0.5 bp per leg |
+| --- | ---: | ---: | ---: | ---: |
+| QQQ | 24 | +1.34 | +0.75 | -0.32 |
+| SPY | 41 | +3.18 | -0.27 | -3.76 |
+
+Six additional March–May QQQ observations returned +4.45R and two additional SPY observations returned -1.84R using half-spreads. Keep these separate. Full-session selection affects the findings. BTC requires matched Binance BTCUSDT quotes. No setup qualifies for promotion. Keep June–August 2026 untouched until data rules and cost assumptions are fixed.
+
+## Prior research · Build 6
+
+Restrict new studies to QQQ, SPY and BTC. No paper execution. All 56 local tests passed. Development covers December 2025 through February 2026. Validation covers March through May 2026. All 1,181 first-signal decisions reproduced using prefixes ending at their confirmation. The complete validation ledger reproduced byte for byte.
+
+| Instrument and filter | Complete mornings, early / later | Early net R | Later trades | Later net R | One minute later | Twice the modeled costs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| QQQ trending VWAP reversal | 51 / 52 | +2.21 | 24 | +1.34 | +9.19 | -0.80 |
+| SPY mixed breakout | 57 / 61 | +15.41 | 41 | +3.18 | -1.91 | -3.79 |
+| BTC cost-screened VWAP reversal | 90 / 92 | +1.81 | 8 | -4.83 | -4.68 | -6.39 |
+
+All nine unfiltered instrument-method combinations lost after modeled costs in validation. QQQ turned negative after removing its best trade. SPY was sensitive to latency. BTC had only eight filtered observations. Treat these as research leads. Next, compare ETF fills against timestamped quotes and reserve a new period before changing rules. No symbol expansion until evidence supports it.
+
+## Prior experiments · Build 5
+
+Python 3.12 manual validation. All 50 tests passed with local archives present. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
+
+| Inclusive UTC dates | Bars | Session-side events |
+| --- | ---: | ---: |
+| 2024-12-31 to 2025-01-01 | 8,640 | 12 |
+| 2025-01-02 to 2025-01-05 | 17,280 | 24 |
+| 2025-03-08 to 2025-03-10 | 12,960 | 16 |
+| 2025-11-01 to 2025-11-03 | 12,960 | 18 |
+
+Run python3 replay.py to repeat. One bar may trigger multiple events. No trades, performance estimates or continuous history implied.
+
+## Post-sweep checks
+
+With the README example, 70 session-side events across 51,840 bars yielded 68 grouped sweep times per method. All 25 confirmation histories reproduced with candles cut off at confirmation. There were 23 distinct symbol-minute combinations. The sample is unsuitable for estimating a trading edge.
+
+| Method | Confirmed | Expired | Invalidated | Mitigated |
+| --- | ---: | ---: | ---: | ---: |
+| FVG | 17 | 18 | 22 | 11 |
+| IFVG | 8 | 37 | 13 | 10 |
+
+## Build 4 review and offline execution
+
+The previous sample report reproduced byte for byte after fixing two edge cases. Unfinished windows remain pending and an opposite repeat sweep can disqualify a fresh sweep on the same bar.
+
+The simulator used the README examples. The extension adds 21 daily archives (30,240 minutes) across the same three pairs. Fresh extension downloads matched the local ledger byte for byte. Across both batches, 8 of 22 entries were hypothetical shorts. Results are descriptive and include overlapping exposure across symbols.
+
+| Batch | Confirmations | Trades | Gross R | Net at 3 bps/side | Net at 7 bps/side | Net at 12 bps/side |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 25 | 15 | -0.041 | -3.165 | -7.330 | -12.536 |
+| Nov 4–10 | 13 | 7 | +2.347 | +0.732 | -1.420 | -4.111 |
+
+These short samples serve regression testing. The second batch is adjacent to previous observations and has already been inspected. Reserve untouched data for evaluation. No demonstrated edge.
+
+## Build 5 comparison
+
+Build 4 replay matched both prior ledgers before changes. Moving consumed-sweep checks ahead of directional conflicts preserved all 22 trades. The two November 4 rejections are now classified as overlaps. No change to the original fees or targets.
+
+Nine additional monthly archives contributed 388,800 bars across the same three spot pairs. Both inspected periods use the README example. Each cell lists simulated trade count and total net R at 7 bps per side. Each scenario runs separately.
+
+| Scenario | Dec 2025 – Jan 2026 | Feb 2026 |
+| --- | ---: | ---: |
+| Baseline | 82 / -77.03 | 40 / -35.14 |
+| One-minute delay | 78 / -68.30 | 36 / -34.72 |
+| Planned costs capped at 0.25R | 27 / -9.21 | 19 / -1.73 |
+| Cost screen plus delay | 27 / -13.27 | 18 / +2.89 |
+| FVG alone | 57 / -51.25 | 22 / -9.40 |
+| IFVG alone | 33 / -36.96 | 23 / -27.59 |
+
+The baseline lost 13.06R and 10.07R before costs. Of its 122 trades, 121 had controls. Matched trades lost 110.79R after costs versus 96.75R for the controls. The cost screen cut trade count and did not establish positive expectancy. Keep all variants experimental. The fixed 10,000-unit sizing example produced baseline changes of -428.26 and -137.26 quote units. These are hypothetical scenarios.
+
+A read-only IEX one-minute check for SPY, QQQ and NVDA on February 10, 2026 from 01:00 to 16:59 UTC returned no bars before 13:00 UTC for any symbol. That sample cannot establish the requested overnight levels. No equity data was imported.
+
+## Source review
+
+- [Binance](https://github.com/binance/binance-public-data) documents the timestamp switch and checksum convention. Verified scope is limited to the samples above.
+- [FDS](https://github.com/Aryan092/fds-indx-data) lists ETF bars derived from WRDS TAQ. Check usage rights, adjustment basis and session boundaries before ingesting.
+- [Quant Research](https://huggingface.co/datasets/Liangzhi-Li/quant-papers-vs-baselines-data) is a mixed project archive with an other license label. Equity coverage and usage rights remain unverified. Avoid executing archived scripts.
+- [CryptoCoin](https://huggingface.co/datasets/linxy/CryptoCoin) lists the three pairs. Compare overlapping timestamps and values with the original source before treating it as corroboration.
+

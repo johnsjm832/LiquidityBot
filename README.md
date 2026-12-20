@@ -1,0 +1,135 @@
+# LiquidityBot
+
+Research only. Audit Binance spot one-minute bars before studying intraday patterns. No account, API key, order routing or external Python packages required.
+
+## Reproduce
+
+Run from the repository root with Python 3.11+.
+
+```sh
+python3 -m unittest -v
+sh smoke.sh
+```
+
+The optional network check uses curl and temporary storage to test three pairs across the January 2025 timestamp change. For one local archive, keep its matching .zip.CHECKSUM beside it and run:
+
+```sh
+python3 audit.py data/BTCUSDT-1m-2025-01-01.zip
+```
+
+The CLI returns JSON and exits nonzero on failure. It checks the provider digest, ZIP member, 12-column layout, UTC open and close times, 1,440 consecutive minutes, positive consistent prices and nonnegative volume. Other fields are ignored. A matching digest confirms file consistency, not independent price accuracy.
+
+Each completed three-bar window counts a bullish gap if the last low exceeds the first high, or a bearish gap if the last high falls below the first low. Windows reset at UTC midnight. These are raw observations without sweep, displacement, mitigation or execution filters.
+
+See [status and roadmap](STATUS.md) and [workspace guide](AGENTS.md).
+
+## Multi-day coverage and sweep research
+
+Use Python 3.11+ with system IANA timezone data. Run `python3 replay.py` for the pinned regression samples. It uses curl to download 36 daily archives and their checksums to temporary storage. A provider revision fails the replay. Investigate changes before updating sample_pins.json.
+
+For a local directory containing daily ZIPs and checksums:
+
+```sh
+mkdir -p reports
+python3 sessions.py data 2025-03-08 2025-03-10 BTCUSDT TAOUSDT ZECUSDT --hours 20 2 3 8 9 12 > reports/first.json
+python3 sessions.py data 2025-03-08 2025-03-10 BTCUSDT TAOUSDT ZECUSDT --hours 20 2 3 8 9 12 --pins reports/first.json > reports/repeat.json
+cmp reports/first.json reports/repeat.json
+```
+
+Dates are inclusive. Each requested symbol must have exactly one archive per UTC day anywhere below the root. Other dates and symbols are ignored. Pins bind input files only. Compare full reports to detect rule or output changes.
+
+The six integer hours specify Asia, London and observation windows in New York local time, start inclusive and end exclusive. These example hours are regression inputs. Asia starts the previous evening. All windows must fit in the same UTC file year-round. The first window begins at 20 or later, and observation ends by 19. The repeated autumn hour counts twice. Spring skips the missing hour.
+
+After reference windows close, a high sweep requires a strict breach and a close below that high on the same bar. A low sweep reverses those inequalities. Count only the first per session and side. A single bar can mark multiple levels with no inferred intrabar order. Confirmation time is the next minute boundary. Counts are descriptive and cannot establish profitability.
+
+## Post-sweep event study
+
+Run from a clean checkout with curl, Python and timezone data installed. Supply a positional directory after study.py to use already downloaded ZIPs and checksums offline. Use a flat directory for this command.
+
+```sh
+mkdir -p reports
+python3 study.py --hours 20 2 3 8 9 12 --ttl 30 --horizon 15 > reports/study.json
+```
+
+These parameters are test inputs. The sample dates are selected for engineering checks. No performance threshold was used to select these rules.
+
+1. Combine same-minute, same-side sweeps per symbol. Exclude simultaneous high and low events. Different sweep times remain independent hypotheses and may overlap.
+2. A low sweep starts a long hypothesis and a high sweep starts a short hypothesis. Require all three gap candles to start at or after sweep confirmation. Use only the first qualifying gap per method.
+3. FVG tracks a gap in the reversal direction. IFVG tracks an opposing gap until a candle closes strictly through its far boundary in the reversal direction. Earlier touches do not consume the opposing gap. A retest must occur on a later candle.
+4. At the first retest, a wick beyond the far boundary invalidates the setup. Otherwise require a close strictly back outside the near boundary in the reversal direction. A touch without that close consumes the setup as mitigated. No retry. A qualifying retest at the deadline counts. Other open setups expire at the earlier of the supplied lifetime or observation window end.
+5. Times are UTC seconds at candle close. Each markout links to a zero-based trial index in the same archive. It measures the signed close-to-close change in basis points over the requested minutes, using the confirmation close as reference. Missing end prices produce null. Follow-up can extend beyond the watch window within the UTC file.
+
+Markouts describe subsequent market movement. They assume no fills, fees or position sizes. Overlapping observations can share the same price path. Do not aggregate them into portfolio returns.
+
+## Offline execution scenarios
+
+Run both commands from the repository root. To use local files, add the positional argument data immediately after simulate.py. With no directory, each command downloads the selected archives into temporary storage. The pinned integration test runs when local archives are present.
+
+```sh
+mkdir -p reports
+python3 simulate.py --hours 20 2 3 8 9 12 --ttl 30 --hold 30 --fee 5 --spread 2 --slip 1 > reports/base.json
+python3 simulate.py --extension --hours 20 2 3 8 9 12 --ttl 30 --hold 30 --fee 5 --spread 2 --slip 1 > reports/extension.json
+```
+
+The first command uses the original sample. The second uses November 4–10, 2025 alone. These are engineering scenarios. All time windows and costs are illustrative.
+
+- Enter at the next minute open after confirmation with zero modeled latency. Use the sweep candle extreme as the stop. Reject an entry at or beyond its stop or a nonpositive target. No stop monitoring occurs before entry.
+- One position per symbol. Reject simultaneous opposing confirmations. Combine simultaneous eligible same-direction confirmations using the earliest sweep for the stop. Each contributing sweep can fund only one entry. Ignore new confirmations while a trade is open. Different symbols can overlap.
+- Set a gross 2R target. One R is the absolute entry-to-stop distance. At each open, adverse gaps fill at the open and favorable gaps are capped at target. If neither level was crossed at the open, a bar touching both levels counts as a stop. Exit at the last close of the holding period or observation window, whichever comes first. Entry at cutoff is excluded.
+- Costs in basis points apply to each side's raw price. The per-side rate is fee plus half the full spread plus slippage. Gross and net R are sums of unit-risk observations. No compounding, account sizing, quote data, borrowing, tick rounding, queue or liquidity model. Shorts on spot bars are hypothetical. Actual fills could differ materially.
+- Ledger times use UTC seconds. Exit times identify the bar containing the exit. Trial indices refer to the corresponding day's signal list. Every confirmed trial contributes to one trade or one skip reason. To repeat cost stress checks, set spread and slip to zero and use 0, 3, 7 or 12 as the all-in fee per side.
+
+## Build 5 comparison
+
+Run `mkdir -p reports && python3 research.py > reports/comparison.json` with curl to download nine verified monthly archives in temporary storage. To reuse local ZIPs and their matching .CHECKSUM files, run the following from the project root.
+
+```sh
+mkdir -p reports
+python3 research.py data/monthly > reports/comparison.json
+python3 -m unittest
+```
+
+The 90 consecutive UTC dates cover December 2025 through February 2026. Each month is digest-pinned and checked for one complete CSV with the correct number of days. Every UTC day passes the same minute validation used by the daily importer. February and the preceding two months use separate ledgers and separate control pools. Both periods have been inspected.
+
+### Research design
+
+- Fixed example windows are 20–02, 03–08 and 09–12 New York time. Use a 30-minute setup lifetime, 30-minute hold and gross 2R target. The example cost is 5 bps fees, 2 bps full spread and 1 bp slippage, or 7 bps per side.
+- Baseline combines both methods. Single-method scenarios replay each independently before applying overlap checks. Their trades can overlap across scenarios. Delayed entries move the reference open forward one minute, keeping the original stop. No interim cancellation is assumed. The screen excludes planned round trips costing more than 0.25R at the more expensive of the target and stop. Gaps can still exceed the estimate.
+- The illustrative sizing overlay starts each scenario with 10,000 quote units. Reserve up to 0.25% per trade including estimated stop costs, with a 25% notional cap per symbol and a 1% cumulative daily planned-loss budget. Use fractional units, no risk recycling and fixed starting capital. Simultaneous reservations use symbol order. Three symbols can overlap. Actual losses can exceed reservations on gaps. This overlay leaves the raw unit-risk ledger intact.
+- For each trade, use the nearest of seven prior days in the same split and symbol at the same New York minute with no reference sweep confirmed in the preceding 30 minutes including the entry boundary. Repeat sweeps count. Copy the direction and percentage stop width and apply the same exit rules and costs. Compare matched_r against control_r only. Controls may be reused. They test timing against a simple alternative and do not isolate a causal effect.
+- This is a bar-based study. Entry filters observe the modeled open, actual spreads and liquidity are unknown, and short positions remain hypothetical. No broker connection or deployable trade recommendation is involved.
+
+## Build 6 · active universe
+
+New work covers QQQ, SPY and BTC only. Earlier builds retain their original regression fixtures. Run `mkdir -p reports && python3 core.py development > reports/dev.json` and repeat with `validation` for the later period. Source files stay local. See core_results.json for the measured summary without private inputs.
+
+The research window runs from 09:30 through 11:59 New York local time. Equity dates follow the Alpaca trading calendar. BTCUSDT uses the same clock reference on every calendar day, including weekends. Require all 150 ordered, positive-volume one-minute bars. Dropping incomplete mornings can bias the sample toward higher activity.
+
+- For Alpaca raw IEX bars, use data/iex/YYYY-MM-DD.csv with SPY rows then QQQ rows. Headerless fields are symbol, UTC open seconds, open, high, low, close, volume and bar VWAP. The pinned export uses comma separators, JSON number formatting, LF between rows and no trailing LF. Data are single-venue. Market-wide execution quality remains unknown.
+- For Binance spot use original BTCUSDT-1m-YYYY-MM.zip monthly files in data/monthly for December 2025 through February 2026 and data/later for March through May 2026. BTC turnover comes from quote volume. core_pins.json records the exact input digests for both sources. Missing or changed files stop the run.
+
+### Experiment
+
+Each method runs once per eligible morning at most. The opening range spans 15 minutes. Signals use completed bars through 11:28. Efficiency equals the absolute 15-minute net move divided by the sum of absolute minute moves. A value of 0.4 or higher labels a trend. Lower values or a flat path are mixed.
+
+- Breakout follows the first close strictly outside the opening range.
+- Momentum follows a trend moving at least half the opening range and closing on the same side of cumulative session VWAP as the move.
+- VWAP reversal fades a deviation of at least half the opening range when the latest close moves toward VWAP.
+
+Use the next open, a stop distance of half the opening range, a gross 2R target and a 30-minute maximum hold. Apply the existing adverse gap and stop-first rules. The sensitivity run waits one more minute. Illustrative all-in costs per side are 1 bp on ETFs and 7 bps on BTC. Simulated shorts ignore borrow availability and fees. Each method is a separate scenario. Do not add the results across methods.
+
+Selected after development and frozen before validation, the SPY test keeps mixed breakouts, QQQ keeps trending VWAP reversals and BTC keeps VWAP reversals with modeled worst planned round-trip cost at most 0.25R. Both periods are now inspected. Further calibration needs a new evaluation period.
+
+## Build 7 · quote and coverage audit
+
+Run `python3 calibration.py` with local provider files. For the aggregate output, see calibration_results.json. The history split adds September through November 2025 using the same ETF file format and BTC monthly ZIPs under data/earlier. The first three months are a retrospective stress test. June through August 2026 remain reserved for a subsequent evaluation.
+
+The primary analysis keeps the original complete-morning rule. The separate partial-day analysis stops at the first missing minute. It requires every bar from 09:30 through the entire possible 30-minute hold, including after any early stop or target. A gap inside this interval disqualifies the trade. No candle is invented. Partial sessions are reported separately because the selection rule changed after seeing the data.
+
+### Recreating the ETF quote sample
+
+Use Alpaca raw IEX observations for March–May 2026, applying the frozen Build 6 filters with zero extra delay. Include the additional eligible partial sessions. Keep provider data outside Git.
+
+- data/quotes/validation.json maps SYMBOL-UNIXSECONDS to the latest regular two-sided IEX quote at or before the entry minute boundary or scheduled timeout boundary. Query the preceding five seconds with descending sort and limit one. The audit rejects snapshots older than one second, dated after the decision, locked, crossed, missing size or outside IEX.
+- data/quotes/triggers.json maps SYMBOL-ENTRYSECONDS to an object containing hit and quote. Retrieve trades in ascending order for the modeled exit minute. Keep the first IEX print crossing either level, then request the latest quote at or before that print. Preserve UTC timestamps including fractional seconds. The print must agree with the simulated exit side. This is a timing proxy. A trade print, especially an odd lot, does not prove our order could fill there.
+- For each matched trade, retain the original entry and exit price references and subtract half the observed spread on each leg instead of the original flat cost. The stressed column adds another 0.5 basis points per side. These are sensitivity scenarios. Trade prices may already include some spread. Order latency, depth, fees, market-wide best prices and borrow remain unverified. BTCUSDT stays separate from BTC/USD.

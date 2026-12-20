@@ -1,5 +1,9 @@
 # Research status · 2026-12-20
 
+## Build 9 · experiment runner
+
+A fixed-time engineering control replayed 273 calendar days under four scenarios with identical output on repeat. All 12 accounts reconciled. These checks exercise software only. No new validation dates were read.
+
 ## Build 8 · portfolio engine
 
 The new engine separates signal decisions from entries, exits and shared account limits. It runs offline and leaves prior study results intact. No strategy was selected or deployed.

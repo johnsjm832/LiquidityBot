@@ -6,7 +6,9 @@ Read STATUS.md first. Load only the files needed for the current task.
 | --- | --- |
 | Source rules and pattern definitions | audit.py |
 | New York session levels and sweeps | sessions.py |
-| Offline regression tests | test_audit.py, test_sessions.py |
+| Post-sweep state transitions | signals.py |
+| Event study and forward observations | study.py |
+| Offline regression tests | test_audit.py, test_sessions.py, test_signals.py |
 | Pinned multi-day checks | replay.py, sample_pins.json |
 | Real archive checks | smoke.sh |
 | Usage | README.md |

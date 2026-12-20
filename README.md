@@ -25,7 +25,7 @@ See [status and roadmap](STATUS.md) and [workspace guide](AGENTS.md).
 
 ## Multi-day coverage and sweep research
 
-Use Python 3.11+ with system IANA timezone data. Run `python3 replay.py` for the pinned regression samples. It uses curl to download 24 daily archives and their checksums to temporary storage. A provider revision fails the replay. Investigate changes before updating sample_pins.json.
+Use Python 3.11+ with system IANA timezone data. Run `python3 replay.py` for the pinned regression samples. It uses curl to download 36 daily archives and their checksums to temporary storage. A provider revision fails the replay. Investigate changes before updating sample_pins.json.
 
 For a local directory containing daily ZIPs and checksums:
 
@@ -41,3 +41,22 @@ Dates are inclusive. Each requested symbol must have exactly one archive per UTC
 The six integer hours specify Asia, London and observation windows in New York local time, start inclusive and end exclusive. These example hours are regression inputs. Asia starts the previous evening. All windows must fit in the same UTC file year-round. The first window begins at 20 or later, and observation ends by 19. The repeated autumn hour counts twice. Spring skips the missing hour.
 
 After reference windows close, a high sweep requires a strict breach and a close below that high on the same bar. A low sweep reverses those inequalities. Count only the first per session and side. A single bar can mark multiple levels with no inferred intrabar order. Confirmation time is the next minute boundary. Counts are descriptive and cannot establish profitability.
+
+## Post-sweep event study
+
+Run from a clean checkout with curl, Python and timezone data installed. Supply a positional directory after study.py to use already downloaded ZIPs and checksums offline. Use a flat directory for this command.
+
+```sh
+mkdir -p reports
+python3 study.py --hours 20 2 3 8 9 12 --ttl 30 --horizon 15 > reports/study.json
+```
+
+These parameters are test inputs. The sample dates are selected for engineering checks. No performance threshold was used to select these rules.
+
+1. Combine same-minute, same-side sweeps per symbol. Exclude simultaneous high and low events. Different sweep times remain independent hypotheses and may overlap.
+2. A low sweep starts a long hypothesis and a high sweep starts a short hypothesis. Require all three gap candles to start at or after sweep confirmation. Use only the first qualifying gap per method.
+3. FVG tracks a gap in the reversal direction. IFVG tracks an opposing gap until a candle closes strictly through its far boundary in the reversal direction. Earlier touches do not consume the opposing gap. A retest must occur on a later candle.
+4. At the first retest, a wick beyond the far boundary invalidates the setup. Otherwise require a close strictly back outside the near boundary in the reversal direction. A touch without that close consumes the setup as mitigated. No retry. A qualifying retest at the deadline counts. Other open setups expire at the earlier of the supplied lifetime or observation window end.
+5. Times are UTC seconds at candle close. Each markout links to a zero-based trial index in the same archive. It measures the signed close-to-close change in basis points over the requested minutes, using the confirmation close as reference. Missing end prices produce null. Follow-up can extend beyond the watch window within the UTC file.
+
+Markouts describe subsequent market movement. They assume no fills, fees or position sizes. Overlapping observations can share the same price path. Do not aggregate them into portfolio returns.

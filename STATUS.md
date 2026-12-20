@@ -1,14 +1,24 @@
-# Research status · 2026-12-19
+# Research status · 2026-12-20
 
-Python 3.12 manual validation. All 16 offline tests passed. Across BTCUSDT, TAOUSDT and ZECUSDT, 24 spot archives passed provider checksums, pinned replay and full minute coverage. These are three separate UTC intervals selected for timestamp and daylight-saving regression tests.
+Python 3.12 manual validation. All 27 offline tests passed. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
 
 | Inclusive UTC dates | Bars | Session-side events |
 | --- | ---: | ---: |
 | 2024-12-31 to 2025-01-01 | 8,640 | 12 |
+| 2025-01-02 to 2025-01-05 | 17,280 | 24 |
 | 2025-03-08 to 2025-03-10 | 12,960 | 16 |
 | 2025-11-01 to 2025-11-03 | 12,960 | 18 |
 
 Run python3 replay.py to repeat. One bar may trigger multiple events. No trades, performance estimates or continuous history implied.
+
+## Post-sweep checks
+
+With the README example, 70 session-side events across 51,840 bars yielded 68 grouped sweep times per method. All 25 confirmation histories reproduced with candles cut off at confirmation. There were 23 distinct symbol-minute combinations. The sample is unsuitable for estimating a trading edge.
+
+| Method | Confirmed | Expired | Invalidated | Mitigated |
+| --- | ---: | ---: | ---: | ---: |
+| FVG | 17 | 18 | 22 | 11 |
+| IFVG | 8 | 37 | 13 | 10 |
 
 ## Source review
 
@@ -20,7 +30,7 @@ Run python3 replay.py to repeat. One bar may trigger multiple events. No trades,
 ## Next milestones
 
 1. Check equity permissions, session calendars and timestamp semantics before importing equity data.
-2. Define post-sweep FVG and IFVG ordering, expiry and mitigation. Reject same-bar ambiguity and test prefix stability.
+2. Define overlap handling and benchmark against matched non-sweep windows before comparing outcomes.
 3. Freeze rules before chronological holdouts. Include spread, fees, slippage and conservative same-bar fills. Keep simulation offline.
 
 No deployment or scheduled reports are configured by this build.

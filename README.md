@@ -119,3 +119,17 @@ Each method runs once per eligible morning at most. The opening range spans 15 m
 Use the next open, a stop distance of half the opening range, a gross 2R target and a 30-minute maximum hold. Apply the existing adverse gap and stop-first rules. The sensitivity run waits one more minute. Illustrative all-in costs per side are 1 bp on ETFs and 7 bps on BTC. Simulated shorts ignore borrow availability and fees. Each method is a separate scenario. Do not add the results across methods.
 
 Selected after development and frozen before validation, the SPY test keeps mixed breakouts, QQQ keeps trending VWAP reversals and BTC keeps VWAP reversals with modeled worst planned round-trip cost at most 0.25R. Both periods are now inspected. Further calibration needs a new evaluation period.
+
+## Build 7 · quote and coverage audit
+
+Run `python3 calibration.py` with local provider files. For the aggregate output, see calibration_results.json. The history split adds September through November 2025 using the same ETF file format and BTC monthly ZIPs under data/earlier. The first three months are a retrospective stress test. June through August 2026 remain reserved for a subsequent evaluation.
+
+The primary analysis keeps the original complete-morning rule. The separate partial-day analysis stops at the first missing minute. It requires every bar from 09:30 through the entire possible 30-minute hold, including after any early stop or target. A gap inside this interval disqualifies the trade. No candle is invented. Partial sessions are reported separately because the selection rule changed after seeing the data.
+
+### Recreating the ETF quote sample
+
+Use Alpaca raw IEX observations for March–May 2026, applying the frozen Build 6 filters with zero extra delay. Include the additional eligible partial sessions. Keep provider data outside Git.
+
+- data/quotes/validation.json maps SYMBOL-UNIXSECONDS to the latest regular two-sided IEX quote at or before the entry minute boundary or scheduled timeout boundary. Query the preceding five seconds with descending sort and limit one. The audit rejects snapshots older than one second, dated after the decision, locked, crossed, missing size or outside IEX.
+- data/quotes/triggers.json maps SYMBOL-ENTRYSECONDS to an object containing hit and quote. Retrieve trades in ascending order for the modeled exit minute. Keep the first IEX print crossing either level, then request the latest quote at or before that print. Preserve UTC timestamps including fractional seconds. The print must agree with the simulated exit side. This is a timing proxy. A trade print, especially an odd lot, does not prove our order could fill there.
+- For each matched trade, retain the original entry and exit price references and subtract half the observed spread on each leg instead of the original flat cost. The stressed column adds another 0.5 basis points per side. These are sensitivity scenarios. Trade prices may already include some spread. Order latency, depth, fees, market-wide best prices and borrow remain unverified. BTCUSDT stays separate from BTC/USD.

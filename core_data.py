@@ -11,7 +11,7 @@ from typing import NamedTuple
 from sessions import NY
 
 UNIVERSE = ("QQQ", "SPY", "BTC")
-SPLITS = {"development": ("2025-12-01", "2026-03-01"), "validation": ("2026-03-01", "2026-06-01")}
+SPLITS = {"history": ("2025-09-01", "2025-12-01"), "development": ("2025-12-01", "2026-03-01"), "validation": ("2026-03-01", "2026-06-01")}
 
 
 class Bar(NamedTuple):
@@ -28,8 +28,8 @@ def start(day):
     return int(datetime.combine(day, time(9, 30), NY).timestamp())
 
 
-def complete(bars, day):
-    if len(bars) != 150:
+def complete(bars, day, *, required=150):
+    if not 1 <= required <= 150 or len(bars) != required:
         return False
     first = start(day)
     for i, b in enumerate(bars):
@@ -57,7 +57,7 @@ def inputs(root, split):
         for pair, bars in buckets.items():
             yield pair, day, bars
 
-    folder = "monthly" if split == "development" else "later"
+    folder = {"history":"earlier", "development":"monthly", "validation":"later"}[split]
     day = first
     while day < end:
         name = f"BTCUSDT-1m-{day:%Y-%m}.zip"

@@ -1,6 +1,25 @@
 # Research status · 2026-12-20
 
-## Active research · Build 6
+## Active research · Build 7
+
+Research only. All 63 tests passed locally. Coverage now spans September 2025 through May 2026. The previously selected filters lost 5.13R on QQQ, 24.59R on SPY and 0.46R on BTC in the earlier September–November sample with Build 6 cost assumptions. That historical extension is not a forward test.
+
+| Symbol | Complete mornings | Missing minutes | Additional usable setups |
+| --- | ---: | ---: | ---: |
+| QQQ | 134/187 | 111 | 19 |
+| SPY | 175/187 | 19 | 7 |
+| BTC | 273/273 | 0 | 0 |
+
+March–May comparison on the original ETF trades only. All 65 trades had usable quote pairs. Entries and scheduled exits use minute boundaries. Stops and targets use the first matching print in the exit minute. IEX spread estimates are single-venue sensitivity checks, with no guarantee of fills.
+
+| Symbol | Trades | Original net R | Half-spread per leg | Plus 0.5 bp per leg |
+| --- | ---: | ---: | ---: | ---: |
+| QQQ | 24 | +1.34 | +0.75 | -0.32 |
+| SPY | 41 | +3.18 | -0.27 | -3.76 |
+
+Six additional March–May QQQ observations returned +4.45R and two additional SPY observations returned -1.84R using half-spreads. Keep these separate. Full-session selection affects the findings. BTC requires matched Binance BTCUSDT quotes. No setup qualifies for promotion. Keep June–August 2026 untouched until data rules and cost assumptions are fixed.
+
+## Prior research · Build 6
 
 Restrict new studies to QQQ, SPY and BTC. No paper execution. All 56 local tests passed. Development covers December 2025 through February 2026. Validation covers March through May 2026. All 1,181 first-signal decisions reproduced using prefixes ending at their confirmation. The complete validation ledger reproduced byte for byte.
 

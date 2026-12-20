@@ -1,5 +1,19 @@
 # Research status · 2026-12-20
 
+## Active research · Build 6
+
+Restrict new studies to QQQ, SPY and BTC. No paper execution. All 56 local tests passed. Development covers December 2025 through February 2026. Validation covers March through May 2026. All 1,181 first-signal decisions reproduced using prefixes ending at their confirmation. The complete validation ledger reproduced byte for byte.
+
+| Instrument and filter | Complete mornings, early / later | Early net R | Later trades | Later net R | One minute later | Twice the modeled costs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| QQQ trending VWAP reversal | 51 / 52 | +2.21 | 24 | +1.34 | +9.19 | -0.80 |
+| SPY mixed breakout | 57 / 61 | +15.41 | 41 | +3.18 | -1.91 | -3.79 |
+| BTC cost-screened VWAP reversal | 90 / 92 | +1.81 | 8 | -4.83 | -4.68 | -6.39 |
+
+All nine unfiltered instrument-method combinations lost after modeled costs in validation. QQQ turned negative after removing its best trade. SPY was sensitive to latency. BTC had only eight filtered observations. Treat these as research leads. Next, compare ETF fills against timestamped quotes and reserve a new period before changing rules. No symbol expansion until evidence supports it.
+
+## Prior experiments · Build 5
+
 Python 3.12 manual validation. All 50 tests passed with local archives present. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
 
 | Inclusive UTC dates | Bars | Session-side events |
@@ -59,10 +73,3 @@ A read-only IEX one-minute check for SPY, QQQ and NVDA on February 10, 2026 from
 - [Quant Research](https://huggingface.co/datasets/Liangzhi-Li/quant-papers-vs-baselines-data) is a mixed project archive with an other license label. Equity coverage and usage rights remain unverified. Avoid executing archived scripts.
 - [CryptoCoin](https://huggingface.co/datasets/linxy/CryptoCoin) lists the three pairs. Compare overlapping timestamps and values with the original source before treating it as corroboration.
 
-## Next milestones
-
-1. Check equity permissions, session calendars and timestamp semantics before importing equity data.
-2. Investigate setup quality and measure actual quote costs before further calibration.
-3. Freeze rules before chronological holdouts. Keep simulation offline.
-
-No deployment or scheduled reports are configured by this build.

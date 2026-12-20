@@ -1,9 +1,11 @@
 # Working agreement
 
-Read STATUS.md first. Load only the files needed for the current task.
+Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier experiments for regression only. Load only the files needed for the current task.
 
 | Task | Entry point |
 | --- | --- |
+| Active universe and session inputs | core_data.py, core_pins.json |
+| Instrument-specific comparison | core.py, test_core.py, core_results.json |
 | Source rules and pattern definitions | audit.py |
 | New York session levels and sweeps | sessions.py |
 | Post-sweep state transitions | signals.py |

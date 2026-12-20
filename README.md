@@ -98,3 +98,24 @@ The 90 consecutive UTC dates cover December 2025 through February 2026. Each mon
 - The illustrative sizing overlay starts each scenario with 10,000 quote units. Reserve up to 0.25% per trade including estimated stop costs, with a 25% notional cap per symbol and a 1% cumulative daily planned-loss budget. Use fractional units, no risk recycling and fixed starting capital. Simultaneous reservations use symbol order. Three symbols can overlap. Actual losses can exceed reservations on gaps. This overlay leaves the raw unit-risk ledger intact.
 - For each trade, use the nearest of seven prior days in the same split and symbol at the same New York minute with no reference sweep confirmed in the preceding 30 minutes including the entry boundary. Repeat sweeps count. Copy the direction and percentage stop width and apply the same exit rules and costs. Compare matched_r against control_r only. Controls may be reused. They test timing against a simple alternative and do not isolate a causal effect.
 - This is a bar-based study. Entry filters observe the modeled open, actual spreads and liquidity are unknown, and short positions remain hypothetical. No broker connection or deployable trade recommendation is involved.
+
+## Build 6 · active universe
+
+New work covers QQQ, SPY and BTC only. Earlier builds retain their original regression fixtures. Run `mkdir -p reports && python3 core.py development > reports/dev.json` and repeat with `validation` for the later period. Source files stay local. See core_results.json for the measured summary without private inputs.
+
+The research window runs from 09:30 through 11:59 New York local time. Equity dates follow the Alpaca trading calendar. BTCUSDT uses the same clock reference on every calendar day, including weekends. Require all 150 ordered, positive-volume one-minute bars. Dropping incomplete mornings can bias the sample toward higher activity.
+
+- For Alpaca raw IEX bars, use data/iex/YYYY-MM-DD.csv with SPY rows then QQQ rows. Headerless fields are symbol, UTC open seconds, open, high, low, close, volume and bar VWAP. The pinned export uses comma separators, JSON number formatting, LF between rows and no trailing LF. Data are single-venue. Market-wide execution quality remains unknown.
+- For Binance spot use original BTCUSDT-1m-YYYY-MM.zip monthly files in data/monthly for December 2025 through February 2026 and data/later for March through May 2026. BTC turnover comes from quote volume. core_pins.json records the exact input digests for both sources. Missing or changed files stop the run.
+
+### Experiment
+
+Each method runs once per eligible morning at most. The opening range spans 15 minutes. Signals use completed bars through 11:28. Efficiency equals the absolute 15-minute net move divided by the sum of absolute minute moves. A value of 0.4 or higher labels a trend. Lower values or a flat path are mixed.
+
+- Breakout follows the first close strictly outside the opening range.
+- Momentum follows a trend moving at least half the opening range and closing on the same side of cumulative session VWAP as the move.
+- VWAP reversal fades a deviation of at least half the opening range when the latest close moves toward VWAP.
+
+Use the next open, a stop distance of half the opening range, a gross 2R target and a 30-minute maximum hold. Apply the existing adverse gap and stop-first rules. The sensitivity run waits one more minute. Illustrative all-in costs per side are 1 bp on ETFs and 7 bps on BTC. Simulated shorts ignore borrow availability and fees. Each method is a separate scenario. Do not add the results across methods.
+
+Selected after development and frozen before validation, the SPY test keeps mixed breakouts, QQQ keeps trending VWAP reversals and BTC keeps VWAP reversals with modeled worst planned round-trip cost at most 0.25R. Both periods are now inspected. Further calibration needs a new evaluation period.

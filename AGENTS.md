@@ -9,7 +9,8 @@ Read STATUS.md first. Load only the files needed for the current task.
 | Post-sweep state transitions | signals.py |
 | Event study and forward observations | study.py |
 | Offline execution scenarios | simulate.py, extension_pins.json |
-| Regression tests | test_audit.py, test_sessions.py, test_signals.py, test_simulate.py |
+| Split comparison, controls and position sizing | research.py, monthly.py, monthly_pins.json |
+| Regression tests | test_audit.py, test_sessions.py, test_signals.py, test_simulate.py, test_research.py |
 | Pinned multi-day checks | replay.py, sample_pins.json |
 | Real archive checks | smoke.sh |
 | Usage | README.md |

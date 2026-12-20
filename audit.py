@@ -18,8 +18,6 @@ def read_market(path):
     if not match:
         raise ValueError("expected SYMBOL-1m-YYYY-MM-DD.zip")
     symbol, day = match.groups()
-    start = (date.fromisoformat(day) - date(1970, 1, 1)).days * 86400
-    scale = 1_000_000 if day >= "2025-01-01" else 1000
     expected = Path(str(path) + ".CHECKSUM").read_text().split()
     if path.stat().st_size > 8_000_000:
         raise ValueError("oversize daily archive")
@@ -34,6 +32,12 @@ def read_market(path):
             raise ValueError("unexpected daily CSV layout")
         data = archive.read(members[0]).decode("ascii")
 
+    return parse_day(data, symbol, day, digest)
+
+
+def parse_day(data, symbol, day, digest):
+    start = (date.fromisoformat(day) - date(1970, 1, 1)).days * 86400
+    scale = 1_000_000 if day >= "2025-01-01" else 1000
     bars = []
     opens = {}
     window = deque(maxlen=3)

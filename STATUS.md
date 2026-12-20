@@ -1,6 +1,6 @@
 # Research status · 2026-12-20
 
-Python 3.12 manual validation. All 41 tests passed with local archives present. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
+Python 3.12 manual validation. All 50 tests passed with local archives present. Across BTCUSDT, TAOUSDT and ZECUSDT, 36 spot archives passed provider checksums, pinned replay and full minute coverage. These are four UTC batches selected for timestamp and daylight-saving regression tests.
 
 | Inclusive UTC dates | Bars | Session-side events |
 | --- | ---: | ---: |
@@ -33,6 +33,25 @@ The simulator used the README examples. The extension adds 21 daily archives (30
 
 These short samples serve regression testing. The second batch is adjacent to previous observations and has already been inspected. Reserve untouched data for evaluation. No demonstrated edge.
 
+## Build 5 comparison
+
+Build 4 replay matched both prior ledgers before changes. Moving consumed-sweep checks ahead of directional conflicts preserved all 22 trades. The two November 4 rejections are now classified as overlaps. No change to the original fees or targets.
+
+Nine additional monthly archives contributed 388,800 bars across the same three spot pairs. Both inspected periods use the README example. Each cell lists simulated trade count and total net R at 7 bps per side. Each scenario runs separately.
+
+| Scenario | Dec 2025 – Jan 2026 | Feb 2026 |
+| --- | ---: | ---: |
+| Baseline | 82 / -77.03 | 40 / -35.14 |
+| One-minute delay | 78 / -68.30 | 36 / -34.72 |
+| Planned costs capped at 0.25R | 27 / -9.21 | 19 / -1.73 |
+| Cost screen plus delay | 27 / -13.27 | 18 / +2.89 |
+| FVG alone | 57 / -51.25 | 22 / -9.40 |
+| IFVG alone | 33 / -36.96 | 23 / -27.59 |
+
+The baseline lost 13.06R and 10.07R before costs. Of its 122 trades, 121 had controls. Matched trades lost 110.79R after costs versus 96.75R for the controls. The cost screen cut trade count and did not establish positive expectancy. Keep all variants experimental. The fixed 10,000-unit sizing example produced baseline changes of -428.26 and -137.26 quote units. These are hypothetical scenarios.
+
+A read-only IEX one-minute check for SPY, QQQ and NVDA on February 10, 2026 from 01:00 to 16:59 UTC returned no bars before 13:00 UTC for any symbol. That sample cannot establish the requested overnight levels. No equity data was imported.
+
 ## Source review
 
 - [Binance](https://github.com/binance/binance-public-data) documents the timestamp switch and checksum convention. Verified scope is limited to the samples above.
@@ -43,7 +62,7 @@ These short samples serve regression testing. The second batch is adjacent to pr
 ## Next milestones
 
 1. Check equity permissions, session calendars and timestamp semantics before importing equity data.
-2. Benchmark against matched non-sweep windows. Measure the effect of delayed entries and actual bid/ask costs.
+2. Investigate setup quality and measure actual quote costs before further calibration.
 3. Freeze rules before chronological holdouts. Keep simulation offline.
 
 No deployment or scheduled reports are configured by this build.

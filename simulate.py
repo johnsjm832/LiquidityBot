@@ -14,8 +14,32 @@ from sessions import NY, scan
 from signals import study
 
 
-def simulate_day(bars, opens, trials, cutoff, hold, fee, spread, slip):
+def resolve_exit(prices, opens, stamp, end, stop, target, sign):
+    long = sign == 1
+    for t in range(stamp, end, 60):
+        high, low, close = prices[t]
+        opening = opens[t]
+        hit_stop = low <= stop if long else high >= stop
+        hit_target = high >= target if long else low <= target
+        if sign * (opening - stop) <= 0:
+            raw, reason = opening, "gap_stop"
+        elif sign * (opening - target) >= 0:
+            raw, reason = target, "target"
+        elif hit_stop:
+            raw, reason = stop, "both_stop" if hit_target else "stop"
+        elif hit_target:
+            raw, reason = target, "target"
+        else:
+            raw, reason = close, "timeout"
+            continue
+        break
+    return t, raw, reason
+
+
+def simulate_day(bars, opens, trials, cutoff, hold, fee, spread, slip, *, delay=0, cost_limit=None):
     """Use audited contiguous bars for a single symbol and UTC date."""
+    if not isinstance(delay, int) or delay < 0 or (cost_limit is not None and cost_limit < 0):
+        raise ValueError("invalid delay or cost limit")
     if hold < 1 or any(not x.is_finite() or x < 0 for x in (fee, spread, slip)):
         raise ValueError("positive holding period and finite nonnegative costs required")
     friction = (fee + spread / 2 + slip) / 10000
@@ -29,16 +53,17 @@ def simulate_day(bars, opens, trials, cutoff, hold, fee, spread, slip):
     ledger = []
     skipped = Counter()
     for stamp, group in groupby(candidates, key=lambda x: x[0]):
+        stamp += delay * 60
         indices = [i for _, i in group]
-        if len({trials[i]["direction"] for i in indices}) > 1:
-            skipped["conflict"] += len(indices)
-            continue
         if stamp < available or stamp >= cutoff:
             skipped["overlap" if stamp < available else "closed"] += len(indices)
             continue
         eligible = [i for i in indices if trials[i]["sweep"] not in used]
         skipped["repeat"] += len(indices) - len(eligible)
         if not eligible:
+            continue
+        if len({trials[i]["direction"] for i in eligible}) > 1:
+            skipped["conflict"] += len(eligible)
             continue
         # A single fill for simultaneous signals. Earliest sweep sets the stop.
         eligible.sort(key=lambda i: trials[i]["sweep"])
@@ -53,25 +78,13 @@ def simulate_day(bars, opens, trials, cutoff, hold, fee, spread, slip):
         if risk <= 0 or target <= 0:
             skipped["invalid_levels"] += 1
             continue
+        # Ignore outcomes when screening. Estimate costs at both planned exits.
+        if cost_limit is not None and friction * (entry + max(stop, target)) > risk * cost_limit:
+            skipped["cost_limit"] += 1
+            continue
         used.update(trials[i]["sweep"] for i in eligible)
         end = min(stamp + 60 * hold, cutoff)
-        for t in range(stamp, end, 60):
-            high, low, close = prices[t]
-            opening = opens[t]
-            hit_stop = low <= stop if long else high >= stop
-            hit_target = high >= target if long else low <= target
-            if sign * (opening - stop) <= 0:
-                raw, reason = opening, "gap_stop"
-            elif sign * (opening - target) >= 0:
-                raw, reason = target, "target"
-            elif hit_stop:
-                raw, reason = stop, "both_stop" if hit_target else "stop"
-            elif hit_target:
-                raw, reason = target, "target"
-            else:
-                raw, reason = close, "timeout"
-                continue
-            break
+        t, raw, reason = resolve_exit(prices, opens, stamp, end, stop, target, sign)
         available = t + 60
         gross = sign * (raw - entry)
         costs = friction * (entry + raw)

@@ -78,3 +78,23 @@ The first command uses the original sample. The second uses November 4–10, 202
 - Set a gross 2R target. One R is the absolute entry-to-stop distance. At each open, adverse gaps fill at the open and favorable gaps are capped at target. If neither level was crossed at the open, a bar touching both levels counts as a stop. Exit at the last close of the holding period or observation window, whichever comes first. Entry at cutoff is excluded.
 - Costs in basis points apply to each side's raw price. The per-side rate is fee plus half the full spread plus slippage. Gross and net R are sums of unit-risk observations. No compounding, account sizing, quote data, borrowing, tick rounding, queue or liquidity model. Shorts on spot bars are hypothetical. Actual fills could differ materially.
 - Ledger times use UTC seconds. Exit times identify the bar containing the exit. Trial indices refer to the corresponding day's signal list. Every confirmed trial contributes to one trade or one skip reason. To repeat cost stress checks, set spread and slip to zero and use 0, 3, 7 or 12 as the all-in fee per side.
+
+## Build 5 comparison
+
+Run `mkdir -p reports && python3 research.py > reports/comparison.json` with curl to download nine verified monthly archives in temporary storage. To reuse local ZIPs and their matching .CHECKSUM files, run the following from the project root.
+
+```sh
+mkdir -p reports
+python3 research.py data/monthly > reports/comparison.json
+python3 -m unittest
+```
+
+The 90 consecutive UTC dates cover December 2025 through February 2026. Each month is digest-pinned and checked for one complete CSV with the correct number of days. Every UTC day passes the same minute validation used by the daily importer. February and the preceding two months use separate ledgers and separate control pools. Both periods have been inspected.
+
+### Research design
+
+- Fixed example windows are 20–02, 03–08 and 09–12 New York time. Use a 30-minute setup lifetime, 30-minute hold and gross 2R target. The example cost is 5 bps fees, 2 bps full spread and 1 bp slippage, or 7 bps per side.
+- Baseline combines both methods. Single-method scenarios replay each independently before applying overlap checks. Their trades can overlap across scenarios. Delayed entries move the reference open forward one minute, keeping the original stop. No interim cancellation is assumed. The screen excludes planned round trips costing more than 0.25R at the more expensive of the target and stop. Gaps can still exceed the estimate.
+- The illustrative sizing overlay starts each scenario with 10,000 quote units. Reserve up to 0.25% per trade including estimated stop costs, with a 25% notional cap per symbol and a 1% cumulative daily planned-loss budget. Use fractional units, no risk recycling and fixed starting capital. Simultaneous reservations use symbol order. Three symbols can overlap. Actual losses can exceed reservations on gaps. This overlay leaves the raw unit-risk ledger intact.
+- For each trade, use the nearest of seven prior days in the same split and symbol at the same New York minute with no reference sweep confirmed in the preceding 30 minutes including the entry boundary. Repeat sweeps count. Copy the direction and percentage stop width and apply the same exit rules and costs. Compare matched_r against control_r only. Controls may be reused. They test timing against a simple alternative and do not isolate a causal effect.
+- This is a bar-based study. Entry filters observe the modeled open, actual spreads and liquidity are unknown, and short positions remain hypothetical. No broker connection or deployable trade recommendation is involved.

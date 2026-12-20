@@ -1,6 +1,22 @@
 # LiquidityBot
 
-Research only. Audit Binance spot one-minute bars before studying intraday patterns. No account, API key, order routing or external Python packages required.
+Offline QQQ, SPY and BTC research. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+
+## Start here
+
+```sh
+python3 -m unittest
+python3 prepare.py
+python3 lab.py clock
+```
+
+Tests without private inputs skip dataset-dependent cases. The second command verifies all 196 pinned files, including their expected periods, digests and session layout. The third runs the deterministic clock control across 273 calendar days. It creates a private results directory and does not select a strategy.
+
+To populate a clean checkout use `python3 prepare.py --from-cache /absolute/path/to/data` with the original authorized cache. To request missing files from Binance and Alpaca, `python3 prepare.py --download` uses the IEX feed with APCA_API_KEY_ID and APCA_API_SECRET_KEY from the local environment. See [Alpaca historical bars](https://docs.alpaca.markets/reference/stockbars). Keep credentials out of source control. Restoration rejects revisions and never replaces a file. If an upstream provider revises data, preserve both versions separately and review the proposed manifest before changing pins. The direct Alpaca downloader has been tested with fixtures and reconstructed provider rows, not authenticated end to end.
+
+The lab requires the pinned core bars only. The older regression studies and quote audit use separate provider inputs. No raw market files or private run ledgers are checked in. See [strategy interface](#strategy-interface) and [offline experiments](#offline-experiments) below.
+
+## Earlier research
 
 ## Reproduce
 

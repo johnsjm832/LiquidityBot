@@ -1,5 +1,9 @@
 # Research status · 2026-12-21
 
+## Visual review · historical only
+
+Run `python3 visual.py` with verified local data. Open reports/LiquidityBot-Replay.html locally to inspect 105 Build 11 independent simulations. Notes are browser-local. Export JSON to preserve observations for later review. Never commit generated pages, trade logs or private observations. No broker connection or automatic learning.
+
 ## SpaceX pilot · 2026-12-21
 
 SPCX joins the research watchlist separately. The IEX sample contains 11,549 of 11,550 expected minutes over 77 mornings from September 1 through December 18. Only 76 complete mornings qualify. Core studies and reserved dates remain unchanged. No trading eligibility.

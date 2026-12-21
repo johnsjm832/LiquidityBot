@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LiquidityBot · Replay</title>
+<style>
+*{box-sizing:border-box}body{background:#09141d;color:#e7f0f5;font:15px system-ui;margin:auto;padding:3vw;max-width:1230px}header,section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}small,label,p{color:#a6bdcc}strong{color:#54dbc0}h1{font-size:28px;margin:8px 0}button,select,textarea,input{background:#132937;border:1px solid #355062;color:inherit;border-radius:7px;padding:10px;font:inherit}button,select{cursor:pointer}button:hover{border-color:#54dbc0}#play{color:#081a22;background:#54dbc0}#seek{flex:1;accent-color:#54dbc0;min-width:120px}article{background:#0d1e2b;border:1px solid #223c4b;border-radius:13px;padding:18px;margin:18px 0}canvas{width:100%;height:390px;display:block}#read{font:14px monospace;color:#b0c8db;min-height:32px}textarea{width:100%;margin:12px 0}#stats{line-height:1.9}p{line-height:1.55}#list{white-space:pre-wrap;overflow-wrap:anywhere}#mode{margin-left:auto}#date{max-width:100%}
+</style>
+<header><div><strong>LIQUIDITYBOT &nbsp; / &nbsp; 11</strong><h1>Trade replay</h1></div><small>HISTORICAL SIMULATION · 1 MIN · NEW YORK</small></header>
+<section><select id="sym" aria-label="Symbol"><option>QQQ<option>SPY<option>BTC</select><select id="date" aria-label="Trade date"></select><button id="prev">Earlier</button><button id="next">Later</button><small id="mode"></small></section>
+<article><b id="rule"></b><p id="stats"></p><div id="read"></div><canvas id="plot"></canvas>
+<section><button id="play">Play</button><button id="back">−1m</button><input type="range" id="seek" min="0" aria-label="Replay minute"><button id="step">+1m</button><button id="entry">Entry</button><button id="exit">Exit</button></section></article>
+<article><section><b>Review journal</b><small id="point"></small></section>
+<textarea id="note" placeholder="What looks off? Record what you saw and what you expected." rows="2"></textarea>
+<section><button id="add">Save observation</button><button id="export">Export journal</button><small id="msg"></small></section><p id="list"></p></article>
+<p>Independent long simulations with real IEX equity and Binance BTCUSDT candles. Each session starts with 10,000 simulated units. Entry uses the 10:00 open after 30 closed candles. The chart reveals each candle after it closes. Exit markers identify the minute, not a precise fill timestamp. Net R includes assumed costs of 1 bp per ETF side or 7 bps per BTC side. Favorable and adverse excursions include the exit candle’s full range, which may extend beyond the exit. No broker connection.</p>
+<p>Notes stay in this browser when storage is available. Export a copy before closing and share it in the project to make observations available for review. No automatic retraining.</p>
+<script>
+const data=/*TRADES*/[], $=id=>document.getElementById(id), key='liquiditybot-11-review', ctx=$('plot').getContext('2d')
+let rows,t,n,timer,notes=[]
+try{notes=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
+const clock=i=>new Date((570+i)*60000).toISOString().slice(11,16), f=v=>v.toFixed(2)
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function choose(i){stop();$('date').selectedIndex=Math.max(0,Math.min(rows.length-1,i));t=rows[$('date').selectedIndex];$('seek').max=t.candles.length-1;$('rule').textContent={QQQ:'Volume-confirmed continuation',SPY:'Failed breakdown and reclaim',BTC:'Range expansion'}[t.symbol];$('mode').textContent=rows.length+' trades · '+t.split;show(29)}
+function change(){rows=data.filter(x=>x.symbol===$('sym').value);$('date').replaceChildren(...rows.map(r=>new Option(r.day)));choose(0)}
+function show(i){n=Math.max(0,Math.min(t.candles.length-1,i));$('seek').value=n;draw()}
+function draw(){
+let c=$('plot'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;ctx.scale(d,d)
+let a=t.candles.slice(0,n+1),done=a.length===t.candles.length,[e,g,s,x]=t.levels,active=n>=30
+let prices=a.flatMap(b=>[b[1],b[2]]);if(active)prices.push(g,s)
+let hi=Math.max(...prices),lo=Math.min(...prices),dx=(w-82)/Math.max(40,a.length+1),y=v=>24+(hi-v)*262/(hi-lo||1),X=i=>(i+.6)*dx
+let txt=(v,i,j,color='#aac0cf')=>{ctx.fillStyle=color;ctx.font='11px monospace';ctx.fillText(v,i,j)}
+function line(v,color,label,left=0){let b=y(v);ctx.fillStyle=color;ctx.fillRect(left,b,w-80-left,1);txt(label,w-77,b+4,color)}
+for(let j=0;j<=5;j++){let v=lo+(hi-lo)*j/5;line(v,'#253e4c','');if(!active||[g,s,e].every(z=>Math.abs(y(z)-y(v))>13))txt(f(v),w-77,y(v)+4)}
+let vol=Math.max(...a.map(b=>b[4]))
+a.forEach(([o,u,l,b,v],i)=>{let p=X(i),col=b>=o?'#4ed6bd':'#ff8876';ctx.fillStyle=col;ctx.fillRect(p,y(u),1,y(l)-y(u));ctx.fillRect(p-dx*.33,Math.min(y(o),y(b)),dx*.66,Math.max(1,Math.abs(y(b)-y(o))));ctx.globalAlpha=.48;ctx.fillRect(p-dx*.33,355,dx*.66,-v/vol*45);ctx.globalAlpha=1;if(i%Math.max(10,Math.ceil(50/dx))===0)txt(clock(i),p,377)})
+if(active){for(let [v,col,name] of [[g,'#4ed6bd','T'],[s,'#ff8876','S'],[e,'#89bfff','E']])line(v,col,name+' '+f(v),X(30));for(let [i,v,col] of [[30,e,'#89bfff'],...(done?[[n,x,'#ffd673']]:[])]){ctx.fillStyle=col;ctx.beginPath();ctx.arc(X(i),y(v),5,0,7);ctx.fill()}}
+$('stats').textContent=active?'Entry '+f(e)+' × '+t.units+'   ·   Stop '+f(s)+'   ·   Target '+f(g)+(done?'   ·   Exit '+f(x)+' ('+t.reason+')   ·   Net '+f(t.net)+'R   ·   MFE '+f(t.mfe)+'R   ·   MAE '+f(t.mae)+'R':''):'Waiting for the 10:00 entry · Step forward to reveal fills'
+$('point').textContent=t.symbol+' · '+t.day+' · '+clock(n)+' ET'
+$('list').textContent=notes.filter(v=>v.symbol===t.symbol&&v.day===t.day).map(v=>v.time+'  '+v.note).join('\n')
+read(n);if(done)stop()}
+function read(i){let b=t.candles[i];$('read').textContent=clock(i)+'   O '+f(b[0])+'   H '+f(b[1])+'   L '+f(b[2])+'   C '+f(b[3])+'   Vol '+b[4]}
+$('plot').onpointermove=a=>read(Math.min(n,Math.max(0,Math.floor(a.offsetX*Math.max(40,n+2)/($('plot').clientWidth-82)))))
+$('plot').onpointerleave=()=>read(n)
+$('sym').onchange=change;$('date').onchange=()=>choose($('date').selectedIndex)
+$('prev').onclick=()=>choose($('date').selectedIndex+1);$('next').onclick=()=>choose($('date').selectedIndex-1)
+for(let k of ['step','back','entry','exit','seek'])$(''+k)[k==='seek'?'oninput':'onclick']=()=>{stop();show({step:n+1,back:n-1,entry:30,exit:999,seek:+$('seek').value}[k])}
+$('play').onclick=()=>{if(timer)return stop();if(n===t.candles.length-1)show(29);$('play').textContent='Pause';timer=setInterval(()=>show(n+1),420)}
+$('note').onfocus=stop
+$('add').onclick=()=>{if(!$('note').value.trim())return;notes.push({build:11,symbol:t.symbol,day:t.day,time:clock(n),timezone:'America/New_York',note:$('note').value.trim()});$('note').value='';try{localStorage.setItem(key,JSON.stringify(notes));$('msg').textContent='Saved locally'}catch{$('msg').textContent='Session only · export before closing'}draw()}
+$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(notes,null,2)],{type:'application/json'}));a.download='LiquidityBot-journal.json';a.click()}
+onresize=draw;change()
+</script></html>

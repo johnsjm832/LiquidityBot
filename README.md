@@ -1,22 +1,6 @@
 # LiquidityBot
 
-Offline QQQ, SPY and BTC research. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
-
-## Start here
-
-```sh
-python3 -m unittest
-python3 prepare.py
-python3 lab.py clock
-```
-
-Tests without private inputs skip dataset-dependent cases. The second command verifies all 196 pinned files, including their expected periods, digests and session layout. The third runs the deterministic clock control across 273 calendar days. It creates a private results directory and does not select a strategy.
-
-To populate a clean checkout use `python3 prepare.py --from-cache /absolute/path/to/data` with the original authorized cache. To request missing files from Binance and Alpaca, `python3 prepare.py --download` uses the IEX feed with APCA_API_KEY_ID and APCA_API_SECRET_KEY from the local environment. See [Alpaca historical bars](https://docs.alpaca.markets/reference/stockbars). Keep credentials out of source control. Restoration rejects revisions and never replaces a file. If an upstream provider revises data, preserve both versions separately and review the proposed manifest before changing pins. The direct Alpaca downloader has been tested with fixtures and reconstructed provider rows, not authenticated end to end.
-
-The lab requires the pinned core bars only. The older regression studies and quote audit use separate provider inputs. No raw market files or private run ledgers are checked in. See [strategy interface](#strategy-interface) and [offline experiments](#offline-experiments) below.
-
-## Earlier research
+Research only. Audit Binance spot one-minute bars before studying intraday patterns. No account, API key, order routing or external Python packages required.
 
 ## Reproduce
 
@@ -149,19 +133,3 @@ Use Alpaca raw IEX observations for March–May 2026, applying the frozen Build 
 - data/quotes/validation.json maps SYMBOL-UNIXSECONDS to the latest regular two-sided IEX quote at or before the entry minute boundary or scheduled timeout boundary. Query the preceding five seconds with descending sort and limit one. The audit rejects snapshots older than one second, dated after the decision, locked, crossed, missing size or outside IEX.
 - data/quotes/triggers.json maps SYMBOL-ENTRYSECONDS to an object containing hit and quote. Retrieve trades in ascending order for the modeled exit minute. Keep the first IEX print crossing either level, then request the latest quote at or before that print. Preserve UTC timestamps including fractional seconds. The print must agree with the simulated exit side. This is a timing proxy. A trade print, especially an odd lot, does not prove our order could fill there.
 - For each matched trade, retain the original entry and exit price references and subtract half the observed spread on each leg instead of the original flat cost. The stressed column adds another 0.5 basis points per side. These are sensitivity scenarios. Trade prices may already include some spread. Order latency, depth, fees, market-wide best prices and borrow remain unverified. BTCUSDT stays separate from BTC/USD.
-
-## Strategy interface
-
-Use engine.Signal and implement a deterministic function taking a symbol and an immutable tuple of closed minute bars. Return None or Signal(side, distance, hold, reward). Distance is a positive Decimal in price units, side is 1 or -1, hold is an integer number of minutes and reward is a positive Decimal multiple of the stop distance. The engine has no brokerage functions.
-
-By default the simulator accepts longs, sizes whole ETF shares and fractional BTC, and limits risk to 0.25% of opening equity per position with a 1% cumulative daily planned-loss budget. Per-instrument and total entry notional caps are 25% and 50%. ETF and BTC example costs are 1 and 7 bps per side. These are scenario inputs. Opening gaps can exceed planned losses. Positions already open remain active after a loss limit. No risk budget is recycled.
-
-Signals are considered after each close while flat, in alphabetical order at simultaneous timestamps. Optional delay shifts entry forward in whole minutes. The opening price determines simulated size and levels, an idealization. Every minute from session start through planned exit must be available. Missing data censor outcomes and are reported separately. Only opening prices are used for current-bar sizing. Intrabar exits use the existing conservative rules. Positions close by noon New York time.
-
-## Offline experiments
-
-Run `python3 lab.py clock` with the local ETF and BTC bar files. The clock control is a plumbing test. Implement new pure callbacks in strategies.py, register each with a unique name and run `python3 lab.py NAME`. Use a fixed strategy implementation across the three previously seen periods. No training or future observations are provided to the callback. Use trusted local code only.
-
-Each period starts with separate illustrative capital. The default, one-minute delay, doubled cost and complete-session scenarios use identical source observations. The primary run permits contiguous prefixes with full planned horizons. Compare it with the complete-only scenario to detect sensitivity to missing bars. Treat the marked validation period as previously seen. The runner blocks data on or after June 1, 2026.
-
-The printed directory under reports/lab contains run.json with input fingerprints, parameters, per-trade ledgers and daily equity curves, and summary.json for reporting. Identical runs reuse the same content address and reject altered results. Summary metrics include per-symbol net P&L, profit factor, drawdown at daily closes and descriptive 95% intervals for mean daily P&L using 1,000 seeded circular five-day block resamples. Intervals include idle days, assume similar conditions and ignore model selection. They are not a test of profitability. The system makes no automatic promotion decisions.

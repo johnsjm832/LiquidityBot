@@ -10,7 +10,7 @@ from decimal import Decimal as D
 from pathlib import Path
 from statistics import mean
 
-from core_data import SPLITS, UNIVERSE, complete, inputs
+from core_data import EXPERIMENTAL, SPLITS, UNIVERSE, complete, inputs
 from engine import Policy, execute_day
 from strategies import REGISTRY
 
@@ -100,9 +100,12 @@ def replay(sessions, decide, policy, full_only=False):
         drawdown = max(drawdown, (peak-equity)/peak)
         curve.append(dict(date=day.isoformat(), net=net, equity=equity))
     stats = summarize(ledger)
+    symbols = EXPERIMENTAL if "SPCX_complete" in coverage or "SPCX_partial" in coverage else UNIVERSE
+    if symbols == EXPERIMENTAL and any(key.split("_")[0] in UNIVERSE for key in coverage):
+        raise ValueError("SPCX requires its own replay")
     stats.update(end_equity=equity, max_close_drawdown=drawdown,
                  mean_day_interval=uncertainty([c["net"] for c in curve]) if ledger else None,
-                 symbols={s:summarize([x for x in ledger if x["symbol"] == s]) for s in UNIVERSE},
+                 symbols={s:summarize([x for x in ledger if x["symbol"] == s]) for s in symbols},
                  coverage=coverage, skipped=skipped)
     return dict(stats=stats, ledger=ledger, curve=curve)
 

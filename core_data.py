@@ -11,6 +11,7 @@ from typing import NamedTuple
 from sessions import NY
 
 UNIVERSE = ("QQQ", "SPY", "BTC")
+EXPERIMENTAL = ("SPCX",)
 SPLITS = {"history": ("2025-09-01", "2025-12-01"), "development": ("2025-12-01", "2026-03-01"), "validation": ("2026-03-01", "2026-06-01")}
 
 

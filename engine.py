@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal as D, ROUND_DOWN
 
-from core_data import UNIVERSE, complete, start
+from core_data import EXPERIMENTAL, UNIVERSE, complete, start
 from simulate import resolve_exit
 
 ZERO = D(0)
@@ -51,7 +51,7 @@ class Policy:
 
 def execute_day(day, sessions, decide, policy, equity):
     """Chronological entries and closed-bar accounting. No positions cross noon."""
-    if set(sessions) - set(UNIVERSE):
+    if set(sessions) - set(UNIVERSE) and set(sessions) != set(EXPERIMENTAL):
         raise ValueError("unknown symbol")
     begin = start(day)
     rejected = Counter()

@@ -1,6 +1,6 @@
 # LiquidityBot
 
-Offline QQQ, SPY and BTC research. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+Offline QQQ, SPY and BTC research with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
 ## Start here
 
@@ -177,3 +177,7 @@ Each reported R divides simulated P&L by stop distance times units. The advantag
 Run `python3 spread_check.py` with data/quotes/build11.json, a private input keyed by QQQ entry time in Unix seconds. Each record contains entry and exit IEX snapshots and a hit trade for price-triggered exits. Use the latest quote at or before 10:00 New York and the scheduled exit boundary. For triggered exits use the first trade crossing a stop or target in the modeled exit minute and the latest quote at or before that trade. Use regular, uncrossed, two-sided quotes no more than one second old. Expose unmatched observations. No BTC or ETF cross-feed substitution.
 
 [Spread sensitivity](build11_spreads.json) replaces flat costs with half of each observed spread. The stressed case adds 0.5 bp per side. Extreme snapshots remain in the primary estimate. The four maximum-entry-spread cuts were examined after the results and are descriptive only. Every exit cost remains in its subset. IEX is one venue. Trade-based reference prices can already incorporate spreads. These scenarios cannot establish actual fills or consolidated market costs.
+
+## SpaceX pilot
+
+Run `python3 spcx.py` to audit the separate local raw IEX export under data/spcx. Use one YYYY-MM-DD.csv per pinned date, matching the existing ETF format with SPCX only. The sample covers 09:30–11:59 New York time, September 1 through December 18, 2026. Use spcx.panel() with lab.replay for a separate complete-session experiment. No active setup, calibrated execution cost or portfolio allocation is assigned to SPCX.

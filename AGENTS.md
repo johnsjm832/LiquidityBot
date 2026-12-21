@@ -4,6 +4,8 @@ Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier 
 
 | Task | Entry point |
 | --- | --- |
+| Build 11 frozen rules and screens | BUILD11.md, strategies.py, experiment.py, test_experiment.py |
+| Supplemental QQQ spread stress | spread_check.py, build11_spreads.json |
 | Pinned dataset verification and restoration | prepare.py, test_prepare.py |
 | Repeatable runs, metrics and strategy registry | lab.py, strategies.py, test_lab.py |
 | Strategy interface and portfolio simulation | engine.py, test_engine.py |

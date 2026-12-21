@@ -1,5 +1,9 @@
 # Research status · 2026-12-21
 
+## SpaceX pilot · 2026-12-21
+
+SPCX joins the research watchlist separately. The IEX sample contains 11,549 of 11,550 expected minutes over 77 mornings from September 1 through December 18. Only 76 complete mornings qualify. Core studies and reserved dates remain unchanged. No trading eligibility.
+
 ## Build 11 · decision
 
 No setup advances to paper trading or reserved data. The inspected September 2025 through May 2026 sample is exploratory. The protocol was committed before the comparison. Each row is independent and long only. All return columns show net R summed across simulated trades.

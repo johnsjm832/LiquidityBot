@@ -1,9 +1,10 @@
 # Working agreement
 
-Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier experiments for regression only. Load only the files needed for the current task.
+Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is the sole experimental symbol and must run separately. Keep earlier experiments for regression only. Load only the files needed for the current task.
 
 | Task | Entry point |
 | --- | --- |
+| SpaceX pilot coverage | spcx.py, spcx_pins.json, test_spcx.py |
 | Build 11 frozen rules and screens | BUILD11.md, strategies.py, experiment.py, test_experiment.py |
 | Supplemental QQQ spread stress | spread_check.py, build11_spreads.json |
 | Pinned dataset verification and restoration | prepare.py, test_prepare.py |

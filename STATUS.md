@@ -1,4 +1,34 @@
-# Research status · 2026-12-20
+# Research status · 2026-12-21
+
+## Build 11 · decision
+
+No setup advances to paper trading or reserved data. The inspected September 2025 through May 2026 sample is exploratory. The protocol was committed before the comparison. Each row is independent and long only. All return columns show net R summed across simulated trades.
+
+| Setup | Trades | Base | Double costs | Delay 1 minute | Complete mornings | Mar–May |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| QQQ volume-confirmed continuation | 41 | +4.95 | +1.99 | +7.00 | +1.24 | -3.24 |
+| SPY failed breakdown | 34 | -4.43 | -9.00 | +0.77 | -3.81 | +4.04 |
+| BTC expansion | 30 | -7.82 | -14.52 | -6.65 | -7.82 | -1.28 |
+
+- QQQ passed the initial screen. Mean net R was +0.121 versus -0.088 across 181 control trades. The paired interval includes zero. Of 41 exits, 35 were timeouts and six were stops. No trade reached the gross 2R target. Returns depended on partial mornings and deteriorated in the latest period.
+- SPY earned just +0.14R before costs. BTC lost 1.11R before costs despite its wider stop and longer hold. Both failed the screen.
+- All 41 QQQ trades matched IEX quotes. Four entry snapshots exceeded 100 bps full spread. Including them gives -32.38R in the half-spread scenario. Omitting them gives +2.28R across 37 trades, including -4.33R in March–May. These are single-venue sensitivities, not executable return estimates. All four exploratory spread cuts lost in March–May.
+
+Next, obtain comparable consolidated quotes for QQQ or specify an independently justified cost model before proposing a new test. Do not optimize against anomalous snapshots. June–August 2026 remains untouched. No active orders, deployment or eligibility decision follows from the screen.
+
+## Build 10 · offline research readiness
+
+The QQQ, SPY and BTC lab is ready for strategy research on the inspected morning data. In a clean copy all 196 lab inputs restored from the authorized cache and produced a byte-identical control ledger. The full local suite passed 79 tests. Without private data 74 passed and five skipped. Direct Binance download matched a pinned monthly archive. The key-based Alpaca fetch remains unverified against a live account.
+
+Next work is to specify a hypothesis, choose a benchmark, state rejection criteria before testing and record every attempted rule. The calendar periods used so far are exploratory. Keep June–August 2026 untouched. Quote coverage remains partial and exact fills are unknown. No paper or live deployment is authorized by a successful test.
+
+## Build 9 · experiment runner
+
+A fixed-time engineering control replayed 273 calendar days under four scenarios with identical output on repeat. All 12 accounts reconciled. These checks exercise software only. No new validation dates were read.
+
+## Build 8 · portfolio engine
+
+The new engine separates signal decisions from entries, exits and shared account limits. It runs offline and leaves prior study results intact. No strategy was selected or deployed.
 
 ## Active research · Build 7
 

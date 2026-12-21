@@ -4,6 +4,11 @@ Read STATUS.md first. New research is limited to QQQ, SPY and BTC. Keep earlier 
 
 | Task | Entry point |
 | --- | --- |
+| Build 11 frozen rules and screens | BUILD11.md, strategies.py, experiment.py, test_experiment.py |
+| Supplemental QQQ spread stress | spread_check.py, build11_spreads.json |
+| Pinned dataset verification and restoration | prepare.py, test_prepare.py |
+| Repeatable runs, metrics and strategy registry | lab.py, strategies.py, test_lab.py |
+| Strategy interface and portfolio simulation | engine.py, test_engine.py |
 | Historical spread and gap checks | calibration.py, test_calibration.py, calibration_results.json |
 | Active universe and session inputs | core_data.py, core_pins.json |
 | Instrument-specific comparison | core.py, test_core.py, core_results.json |
@@ -23,3 +28,5 @@ Development owns code, tests and evidence updates. Run python3 -m unittest -v be
 Reporting is read-only. Cite the branch, commit, observation time and data window. Distinguish test results from deployed health and market performance. Mark inaccessible infrastructure unknown. Never infer continuous monitoring from a manual run.
 
 Keep research independent of brokers. Do not add order submission or deployment as part of data research.
+
+For each development increment, implement and test on a separate branch. Review the proposed diff, confirm the remote files match the tested versions and merge only the reviewed commit. Verify the merge on main. Record new hypotheses separately from fixed controls.

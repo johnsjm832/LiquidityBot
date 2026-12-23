@@ -18,12 +18,12 @@ let rows,t,n,timer,notes=[]
 try{notes=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
 const clock=i=>new Date((570+i)*60000).toISOString().slice(11,16), f=v=>v.toFixed(2)
 function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
-function choose(i){stop();$('date').selectedIndex=Math.max(0,Math.min(rows.length-1,i));t=rows[$('date').selectedIndex];$('seek').max=t.candles.length-1;$('rule').textContent={QQQ:'Volume-confirmed continuation',SPY:'Failed breakdown and reclaim',BTC:'Range expansion'}[t.symbol];$('mode').textContent=rows.length+' trades · '+t.split;show(29)}
-function change(){rows=data.filter(x=>x.symbol===$('sym').value);$('date').replaceChildren(...rows.map(r=>new Option(r.day)));choose(0)}
+function choose(i){stop();$('date').selectedIndex=Math.max(0,Math.min(rows.length-1,i));t=rows[$('date').selectedIndex];$('seek').max=t.candles.length-1;$('rule').textContent={QQQ:'Volume-confirmed continuation',SPY:'Failed breakdown and reclaim',BTC:'Range expansion'}[t.symbol];$('mode').textContent=rows.length+(t.decision?' mornings · ':' trades · ')+t.split;show(29)}
+function change(){rows=data.filter(x=>x.symbol===$('sym').value);$('date').replaceChildren(...rows.map(r=>new Option(r.day+(r.decision?' · '+r.decision:''))));choose(0)}
 function show(i){n=Math.max(0,Math.min(t.candles.length-1,i));$('seek').value=n;draw()}
 function draw(){
 let c=$('plot'),w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio||1;c.width=w*d;c.height=h*d;ctx.scale(d,d)
-let a=t.candles.slice(0,n+1),done=a.length===t.candles.length,[e,g,s,x]=t.levels,active=n>=30
+let a=t.candles.slice(0,n+1),done=a.length===t.candles.length,[e,g,s,x]=t.levels,active=n>=30&&t.levels.length===4
 let prices=a.flatMap(b=>[b[1],b[2]]);if(active)prices.push(g,s)
 let hi=Math.max(...prices),lo=Math.min(...prices),dx=(w-82)/Math.max(40,a.length+1),y=v=>24+(hi-v)*262/(hi-lo||1),X=i=>(i+.6)*dx
 let txt=(v,i,j,color='#aac0cf')=>{ctx.fillStyle=color;ctx.font='11px monospace';ctx.fillText(v,i,j)}
@@ -33,6 +33,7 @@ let vol=Math.max(...a.map(b=>b[4]))
 a.forEach(([o,u,l,b,v],i)=>{let p=X(i),col=b>=o?'#4ed6bd':'#ff8876';ctx.fillStyle=col;ctx.fillRect(p,y(u),1,y(l)-y(u));ctx.fillRect(p-dx*.33,Math.min(y(o),y(b)),dx*.66,Math.max(1,Math.abs(y(b)-y(o))));ctx.globalAlpha=.48;ctx.fillRect(p-dx*.33,355,dx*.66,-v/vol*45);ctx.globalAlpha=1;if(i%Math.max(10,Math.ceil(50/dx))===0)txt(clock(i),p,377)})
 if(active){for(let [v,col,name] of [[g,'#4ed6bd','T'],[s,'#ff8876','S'],[e,'#89bfff','E']])line(v,col,name+' '+f(v),X(30));for(let [i,v,col] of [[30,e,'#89bfff'],...(done?[[n,x,'#ffd673']]:[])]){ctx.fillStyle=col;ctx.beginPath();ctx.arc(X(i),y(v),5,0,7);ctx.fill()}}
 $('stats').textContent=active?'Entry '+f(e)+' × '+t.units+'   ·   Stop '+f(s)+'   ·   Target '+f(g)+(done?'   ·   Exit '+f(x)+' ('+t.reason+')   ·   Net '+f(t.net)+'R   ·   MFE '+f(t.mfe)+'R   ·   MAE '+f(t.mae)+'R':''):'Waiting for the 10:00 entry · Step forward to reveal fills'
+if(t.decision){$('entry').textContent='10:00';$('exit').textContent='End';$('stats').textContent=(n>=29||done?t.decision:'Opening range forming')+(active?' · '+$('stats').textContent:'')}
 $('point').textContent=t.symbol+' · '+t.day+' · '+clock(n)+' ET'
 $('list').textContent=notes.filter(v=>v.symbol===t.symbol&&v.day===t.day).map(v=>v.time+'  '+v.note).join('\n')
 read(n);if(done)stop()}
@@ -44,7 +45,7 @@ $('prev').onclick=()=>choose($('date').selectedIndex+1);$('next').onclick=()=>ch
 for(let k of ['step','back','entry','exit','seek'])$(''+k)[k==='seek'?'oninput':'onclick']=()=>{stop();show({step:n+1,back:n-1,entry:30,exit:999,seek:+$('seek').value}[k])}
 $('play').onclick=()=>{if(timer)return stop();if(n===t.candles.length-1)show(29);$('play').textContent='Pause';timer=setInterval(()=>show(n+1),420)}
 $('note').onfocus=stop
-$('add').onclick=()=>{if(!$('note').value.trim())return;notes.push({build:11,symbol:t.symbol,day:t.day,time:clock(n),timezone:'America/New_York',note:$('note').value.trim()});$('note').value='';try{localStorage.setItem(key,JSON.stringify(notes));$('msg').textContent='Saved locally'}catch{$('msg').textContent='Session only · export before closing'}draw()}
+$('add').onclick=()=>{if(!$('note').value.trim())return;notes.push({build:t.decision?14:11,symbol:t.symbol,day:t.day,time:clock(n),timezone:'America/New_York',note:$('note').value.trim()});$('note').value='';try{localStorage.setItem(key,JSON.stringify(notes));$('msg').textContent='Saved locally'}catch{$('msg').textContent='Session only · export before closing'}draw()}
 $('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(notes,null,2)],{type:'application/json'}));a.download='LiquidityBot-journal.json';a.click()}
 onresize=draw;change()
 </script></html>

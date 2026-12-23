@@ -1,0 +1,46 @@
+<style>
+body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1px solid #456779;border-radius:6px;padding:.7em}input{width:65%}canvas{width:100%;height:310px;background:#0b151f}#notes{white-space:pre-wrap;overflow-wrap:anywhere}#feeds{font-size:.83rem}button{cursor:pointer}hr{border:1px solid #365064;margin:2rem 0}
+</style>
+<small>LIQUIDITYBOT / SHADOW ONLY</small><h1>Morning journal</h1>
+<p>09:30–12:00 New York · Closed minutes · No orders<br>BTC-USD Coinbase (typical price approximates VWAP) · Equities IEX</p>
+<p id="feeds"></p><select id="pick" aria-label="Session"></select>
+<p id="details"></p><canvas id="plot"></canvas><p id="read"></p>
+<form id="form"><input id="body" required maxlength="500" placeholder="Observation for this session"><button>Save note</button></form>
+<p id="notes"></p><hr>
+<script>
+const el=id=>document.getElementById(id), pick=el('pick'), plot=el('plot')
+let rows={},step=1
+function clock(i){return new Date((570+i)*60000).toISOString().slice(11,16)}
+function draw(){
+ const r=rows[pick.value],w=plot.clientWidth
+ plot.width=w*2;plot.height=620
+ if(!r)return
+ const ctx=plot.getContext('2d');ctx.scale(2,2)
+ const a=r.candles, levels=r.levels||[], hi=Math.max(...a.map(b=>b[1]),...levels),lo=Math.min(...a.map(b=>b[2]),...levels)
+ step=(w-82)/a.length
+ const y=v=>18+248*(hi-v)/(hi-lo||1)
+ function line(v,color,name){ctx.fillStyle=color;ctx.fillRect(0,y(v),w-80,1);ctx.fillText(name+v.toFixed(2),w-78,y(v)+4)}
+ for(let i=0;i<=4;i++)line(lo+(hi-lo)*i/4,'#718ba0','')
+ a.forEach(([o,h,l,c],i)=>{let x=(i+.5)*step;ctx.fillStyle=c>=o?'#54ddc4':'#ff806e';ctx.fillRect(x,y(h),1,y(l)-y(h)+1);ctx.fillRect(x-step*.32,Math.min(y(o),y(c)),step*.64,Math.max(1,Math.abs(y(o)-y(c))));if(i%Math.max(1,Math.ceil(52/step))===0)ctx.fillText(clock(i),x,292)})
+ levels.forEach((v,i)=>line(v,['#9abfff','#ff806e','#54ddc4'][i],['E ','S ','T '][i]))
+ function dot(i,v){ctx.beginPath();ctx.arc((i+.5)*step,y(v),5,0,7);ctx.fillStyle='#ffdb79';ctx.fill()}
+ if(levels.length)dot(r.minute,levels[0])
+ if(r.exit)dot(...r.exit)
+ el('details').textContent=[r.state,...r.checks.map(([i,s])=>clock(i)+' '+s),r.net!=null?r.net+'R':'',r.missing?'Gap: '+r.missing+' minutes withheld':'',levels.length?'Entry / stop / target '+levels.map(x=>x.toFixed(2)).join(' / '):'', 'Captured '+new Date(r.updated*1000).toLocaleString()].filter(Boolean).join(' · ')
+ el('notes').textContent=(r.notes||[]).map(([t,s])=>new Date(t*1000).toLocaleString()+'  '+s).join('\n')
+ plot.onpointermove=e=>read(Math.floor(e.offsetX/step))
+ function read(i){if(a[i])el('read').textContent=clock(i)+' ET   '+a[i].map((v,j)=>'OHLCV'[j]+' '+v.toFixed(2)).join('   ')}
+ read(a.length-1)
+}
+async function refresh(){
+ try{let response=await fetch('/journal');if(!response.ok)throw Error()
+ const data=await response.json(),old=pick.value;rows=data.rows
+ el('feeds').textContent=Object.entries(data.status).map(([k,v])=>k+' · '+v).join(' | ')
+ pick.replaceChildren(...Object.keys(rows).map(k=>new Option(k,k)))
+ if(rows[old])pick.value=old
+ el('form').hidden=!pick.value;draw()
+ }catch{el('feeds').textContent='Refresh failed. Display may be stale.'}
+}
+el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await fetch('/note',{method:'POST',headers:{'X-Journal':'1'},body:JSON.stringify({key:pick.value,body:b.value})});if(r.ok){b.value='';refresh()}else alert('Note was not saved')}
+pick.onchange=draw;onresize=draw;refresh();setInterval(refresh,30000)
+</script>

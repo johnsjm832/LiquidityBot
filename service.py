@@ -1,4 +1,7 @@
-"""Private read-only historical research snapshot. No broker or filesystem routes."""
+"""Authenticated observation journal, no trading endpoints."""
+import base64, hmac, sqlite3, time, threading
+from contextlib import closing
+from monitor import init, collect
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,37 +31,86 @@ mornings per asset. No adaptive strategy qualified for trading.</p></html>""").e
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_HEAD(self):
-        self.respond(False)
+    def reply(self, code, body=b'', mime='application/json'):
+        self.send_response(code)
+        if code==401:
+            self.send_header('WWW-Authenticate','Basic realm="LiquidityBot"')
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('X-Frame-Options','DENY')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.end_headers()
+        if self.command!='HEAD':
+            self.wfile.write(body)
+
+    def authorized(self):
+        auth = self.headers.get('Authorization','').encode()
+        return hmac.compare_digest(auth,self.server.auth)
 
     def do_GET(self):
-        self.respond(True)
+        if self.path=='/healthz':
+            return self.reply(200,b'{"status":"ok"}')
+        if not self.authorized():
+            return self.reply(401)
+        if self.path=='/':
+            return self.reply(200,self.server.page,'text/html; charset=utf-8')
+        if self.path=='/journal':
+            with closing(sqlite3.connect(self.server.db)) as db:
+                rows = {k:json.loads(v) for k,v in db.execute(
+                    'SELECT id,payload FROM sessions ORDER BY id DESC LIMIT 120')}
+                for key,stamp,body in db.execute('SELECT * FROM notes ORDER BY rowid DESC LIMIT 500'):
+                    if key in rows:
+                        rows[key].setdefault('notes',[]).append([stamp,body])
+            return self.reply(200,json.dumps(dict(rows=rows,status=self.server.status)).encode())
+        self.reply(404)
 
-    def respond(self, body):
-        if self.path == '/healthz':
-            content, mime = b'{"status":"ok","mode":"offline"}', 'application/json'
-        elif self.path == '/':
-            content, mime = self.server.page, 'text/html; charset=utf-8'
-        else:
-            self.send_error(404)
-            return
-        self.send_response(200)
-        self.send_header('Content-Type', mime)
-        self.send_header('Content-Length', str(len(content)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        if body:
-            self.wfile.write(content)
+    do_HEAD = do_GET
+
+    def do_POST(self):
+        if not self.authorized():
+            return self.reply(401)
+        if self.path!='/note' or self.headers.get('X-Journal')!='1':
+            return self.reply(403)
+        try:
+            size = int(self.headers.get('Content-Length','0'))
+            if not 0<size<=4096:
+                return self.reply(400)
+            item = json.loads(self.rfile.read(size))
+            key, body = item['key'], item['body'].strip()
+            if not isinstance(key,str) or not 0<len(body)<=500:
+                return self.reply(400)
+        except (ValueError,KeyError,AttributeError,TypeError):
+            return self.reply(400)
+        with closing(sqlite3.connect(self.server.db)) as db, db:
+            if not db.execute('SELECT 1 FROM sessions WHERE id=?',(key,)).fetchone():
+                return self.reply(404)
+            db.execute('INSERT INTO notes VALUES (?,?,?)',(key,int(time.time()),body))
+        self.reply(201,b'{}')
 
 
-def server(port):
-    page = snapshot()
-    httpd = ThreadingHTTPServer(('0.0.0.0', port), Handler)
-    httpd.page = page
-    return httpd
+def server(port,path,password):
+    if len(password)<16:
+        raise ValueError('Set DASHBOARD_PASSWORD of 16+ characters')
+    with closing(sqlite3.connect(path)) as db:
+        init(db)
+    app = ThreadingHTTPServer(('0.0.0.0',port),Handler)
+    app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
+    app.db, app.status = path, {}
+    app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
+        'dashboard.html').read_bytes()+b'<small>',1)+b'</html>'
+    return app
 
 
-if __name__ == '__main__':
-    with server(int(os.environ.get('PORT', '8080'))) as app:
-        print('LiquidityBot historical snapshot ready on port', app.server_port)
+if __name__=='__main__':
+    if not os.path.ismount('/data'):
+        raise RuntimeError('Journal volume missing')
+    if os.getuid()==0:
+        os.chown('/data',65532,65532)
+        os.setgroups([])
+        os.setgid(65532)
+        os.setuid(65532)
+    with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
+        threading.Thread(target=collect,args=(app.db,app.status),daemon=True).start()
+        print('Authenticated journal ready')
         app.serve_forever()

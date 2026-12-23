@@ -5,6 +5,7 @@ Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is th
 | Task | Entry point |
 | --- | --- |
 | Historical chart and review notes | visual.py, review.html, test_visual.py |
+| Paired exit comparison | exits.py, exit_results.json, test_exits.py |
 | SpaceX pilot coverage | spcx.py, spcx_pins.json, test_spcx.py |
 | Build 11 frozen rules and screens | BUILD11.md, strategies.py, experiment.py, test_experiment.py |
 | Supplemental QQQ spread stress | spread_check.py, build11_spreads.json |

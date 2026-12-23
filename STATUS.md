@@ -1,5 +1,9 @@
 # Research status · 2026-12-22
 
+## Build 13 · QQQ remains observational
+
+June–August 2026 consumed. 64 IEX mornings, 47 complete through 11:59, 61 control trades. One qualifying simulated trade (+1.03R), zero without that winner. No recalibration. Reproduce with python3 holdout.py from data/holdout/YYYY-MM-DD.csv (raw Alpaca IEX 09:30–11:59 ET, symbol,Unix seconds,OHLC,volume,VWAP, LF without trailing newline).
+
 ## Build 12 · paired exits
 
 Run python3 exits.py. All 105 original trades reconciled. Compare half duration, a 1R target and a trailing stop one initial R below the best completed high, active next bar. MFE and MAE use conservative bounds on triggered exit candles. SPY trailing improved from -4.43R to +1.01R in sample. QQQ retained its original exit and BTC remained negative. No rule change.

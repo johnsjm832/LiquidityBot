@@ -1,8 +1,17 @@
 # LiquidityBot
 
-Offline QQQ, SPY and BTC research with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+QQQ, SPY and BTC research and a read-only market feed with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
-## Start here
+## Railway observation service
+
+Run one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). The service reads APCA_PAPER_KEY and APCA_PAPER_SECRET for IEX. These are distinct from the offline downloader settings below. Without the pair only the public BTC feed works. No order submission. The Docker build runs the journal and simulator smoke tests before startup.
+
+- /healthz checks the process and collector heartbeat. Authenticated /readyz returns 503 for unavailable feeds, gaps or stale data during expected sessions. It uses weekdays for equities and may flag exchange holidays. The journal stays readable during degraded service.
+- The dashboard distinguishes forward observations from replay and the independent Build 15 historical table. See STATUS.md for timing and portfolio rules. SPCX never enters a position.
+- The latest snapshot per symbol/day lives in sessions. bar_log and events retain source inputs, changes and decisions. An older session refreshed after upgrade is archived as a legacy event without guessing its original receipt time.
+- After 12:05 New York time the collector creates a checked SQLite snapshot under /data/shadow-recovery and retains two dates. These local copies cannot protect against loss of the entire volume. For recovery, copy a snapshot to an isolated directory, run PRAGMA integrity_check on that copy and verify events and notes before considering any replacement. Never overwrite a running journal.
+
+## Offline research
 
 ```sh
 python3 -m unittest

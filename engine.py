@@ -49,6 +49,26 @@ class Policy:
             raise ValueError("invalid research limits")
 
 
+def allocate(symbol, signal, entry, policy, equity, room, risk_room, *, require_net=False):
+    """One sizing formula. Historical controls retain their original eligibility."""
+    stop = entry - signal.side * signal.distance
+    target = entry + signal.side * signal.reward * signal.distance
+    if min(entry, stop, target) <= 0:
+        return None, "invalid_levels"
+    rate = (policy.btc_bps if symbol == "BTC" else policy.etf_bps) / 10000
+    if require_net and (target-entry)*signal.side <= (entry+target)*rate:
+        return None, "target_below_cost"
+    if risk_room <= 0 or room <= 0:
+        return None, "limit"
+    per_unit = signal.distance + (entry + stop) * rate
+    size = min(risk_room / per_unit, equity * policy.exposure / entry, room / entry)
+    qty = size.quantize(D("0.00000001") if symbol == "BTC" else D(1), rounding=ROUND_DOWN)
+    if qty <= 0:
+        return None, "below_minimum"
+    return dict(stop=stop, target=target, entry=entry, units=qty, rate=rate,
+                notional=qty*entry, planned=qty*per_unit), None
+
+
 def execute_day(day, sessions, decide, policy, equity):
     """Chronological entries and closed-bar accounting. No positions cross noon."""
     if set(sessions) - set(UNIVERSE) and set(sessions) != set(EXPERIMENTAL):
@@ -99,28 +119,15 @@ def execute_day(day, sessions, decide, policy, equity):
                 rejected["incomplete_horizon"] += 1
                 continue
             entry = bars[i].opening
-            stop = entry - signal.side * signal.distance
-            target = entry + signal.side * signal.reward * signal.distance
-            if min(stop, target) <= 0:
-                rejected["invalid_levels"] += 1
-                continue
-            rate = (policy.btc_bps if symbol == "BTC" else policy.etf_bps) / 10000
-            per_unit = signal.distance + (entry + stop) * rate
             room = equity * policy.portfolio - sum(x["notional"] for x in active.values())
             risk_room = min(equity * policy.risk, budget, equity * policy.daily - loss)
-            if risk_room <= 0 or room <= 0:
-                rejected["limit"] += 1
+            order, error = allocate(symbol, signal, entry, policy, equity, room, risk_room)
+            if error:
+                rejected[error] += 1
                 continue
-            size = min(risk_room / per_unit, equity * policy.exposure / entry, room / entry)
-            qty = size.quantize(D("0.00000001") if symbol == "BTC" else D(1), rounding=ROUND_DOWN)
-            if qty <= 0:
-                rejected["below_minimum"] += 1
-                continue
-            planned = qty * per_unit
-            budget -= planned
-            active[symbol] = dict(symbol=symbol, decision=decision, entry_time=t,
-                side=signal.side, stop=stop, target=target, entry=entry, units=qty,
-                rate=rate, notional=qty*entry, planned=planned, last=i+signal.hold-1)
+            budget -= order["planned"]
+            active[symbol] = dict(**order, symbol=symbol, decision=decision, entry_time=t,
+                                  side=signal.side, last=i+signal.hold-1)
 
         for symbol in sorted(tuple(active)):
             order = active[symbol]

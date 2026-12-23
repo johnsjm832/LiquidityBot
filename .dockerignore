@@ -14,3 +14,8 @@
 !signals.py
 !replay.py
 !audit.py
+!forward.py
+!test_forward.py
+!test_adaptive.py
+!test_engine.py
+!test_service.py

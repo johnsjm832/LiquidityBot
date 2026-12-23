@@ -1,7 +1,9 @@
 """Authenticated observation journal, no trading endpoints."""
 import base64, hmac, sqlite3, time, threading
 from contextlib import closing
-from monitor import init, collect
+from monitor import init, collect, readiness
+from datetime import datetime
+from sessions import NY
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +25,7 @@ small{color:#68e2c0;letter-spacing:.12em}table{width:100%;border-collapse:collap
 td,th{text-align:right;border-bottom:1px solid #365064;padding:1em .25em}
 th:first-child{text-align:left}p{color:#b7c9db;line-height:1.6}
 </style><small>LIQUIDITYBOT / BUILD 15</small><h1>Strategy comparison</h1>
-<p>September 2025 – May 2026 · Historical simulations only<br>No live data or order execution</p>
+<p>September 2025 – May 2026 · Historical benchmark · Independent accounts<br>Original simulation timing. No broker orders.</p>
 <table><thead><tr><th>Asset</th><th>Original</th><th>Adaptive</th><th>Adaptive trades</th></tr></thead>
 <tbody>""" + ''.join(rows) + """</tbody></table>
 <p>Net results in units of initial trade risk (R). Both strategies use the same eligible
@@ -50,19 +52,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path=='/healthz':
+            if time.time()-self.server.heartbeat['at'] > 180:
+                return self.reply(503,b'{"status":"stale"}')
             return self.reply(200,b'{"status":"ok"}')
         if not self.authorized():
             return self.reply(401)
         if self.path=='/':
             return self.reply(200,self.server.page,'text/html; charset=utf-8')
-        if self.path=='/journal':
-            with closing(sqlite3.connect(self.server.db)) as db:
-                rows = {k:json.loads(v) for k,v in db.execute(
-                    'SELECT id,payload FROM sessions ORDER BY id DESC LIMIT 120')}
-                for key,stamp,body in db.execute('SELECT * FROM notes ORDER BY rowid DESC LIMIT 500'):
-                    if key in rows:
-                        rows[key].setdefault('notes',[]).append([stamp,body])
-            return self.reply(200,json.dumps(dict(rows=rows,status=self.server.status)).encode())
+        if self.path in ('/journal','/readyz'):
+            try:
+                with closing(sqlite3.connect(self.server.db)) as db:
+                    rows = {k:json.loads(v) for k,v in db.execute(
+                        'SELECT id,payload FROM sessions ORDER BY id DESC LIMIT 120')}
+                    if self.path=='/journal':
+                        for key,stamp,body in db.execute('SELECT * FROM notes ORDER BY rowid DESC LIMIT 500'):
+                            if key in rows:
+                                rows[key].setdefault('notes',[]).append([stamp,body])
+            except (sqlite3.Error, ValueError):
+                return self.reply(503,b'{"ready":false,"problems":["Journal unavailable"]}')
+            status = self.server.status.copy()
+            check = readiness(status,rows,self.server.heartbeat['at'],datetime.now(NY))
+            if self.path=='/readyz':
+                return self.reply(200 if check['ready'] else 503,json.dumps(check).encode())
+            return self.reply(200,json.dumps(dict(rows=rows,status=status,health=check)).encode())
         self.reply(404)
 
     do_HEAD = do_GET
@@ -97,6 +109,7 @@ def server(port,path,password):
     app = ThreadingHTTPServer(('0.0.0.0',port),Handler)
     app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
     app.db, app.status = path, {}
+    app.heartbeat = {'at':int(time.time())}
     app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
         'dashboard.html').read_bytes()+b'<small>',1)+b'</html>'
     return app
@@ -111,6 +124,6 @@ if __name__=='__main__':
         os.setgid(65532)
         os.setuid(65532)
     with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
-        threading.Thread(target=collect,args=(app.db,app.status),daemon=True).start()
+        threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
         print('Authenticated journal ready')
         app.serve_forever()

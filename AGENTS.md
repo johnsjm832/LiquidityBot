@@ -6,6 +6,7 @@ Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is th
 | --- | --- |
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
 | Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, railway.toml |
+| Shadow decisions and shared limits | forward.py, test_forward.py, engine.py |
 | Instrument-specific candidates | adaptive.py, adaptive_results.json, test_adaptive.py |
 | Shadow review and paper snapshot | shadow.py, test_shadow.py, review.html |
 | Historical chart and review notes | visual.py, review.html, test_visual.py |
@@ -18,7 +19,6 @@ Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is th
 | Strategy interface and portfolio simulation | engine.py, test_engine.py |
 | Historical spread and gap checks | calibration.py, test_calibration.py, calibration_results.json |
 | Active universe and session inputs | core_data.py, core_pins.json |
-| Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, railway.toml |
 | Instrument-specific comparison | core.py, test_core.py, core_results.json |
 | Source rules and pattern definitions | audit.py |
 | New York session levels and sweeps | sessions.py |

@@ -1,4 +1,10 @@
-# Research status · 2026-12-21
+# Research status · 2026-12-22
+
+## Build 12 · paired exits
+
+Run python3 exits.py. All 105 original trades reconciled. Compare half duration, a 1R target and a trailing stop one initial R below the best completed high, active next bar. MFE and MAE use conservative bounds on triggered exit candles. SPY trailing improved from -4.43R to +1.01R in sample. QQQ retained its original exit and BTC remained negative. No rule change.
+
+Build 13 protocol before opening new data: only the Build 11 screen survivor QQQ, original 10:00 continuation, 30 minutes, 2R, no changes. Evaluate June through August 2026 IEX mornings once against the same-clock control. Require at least 15 trades, positive net after doubling costs and a separate one-minute delay, positive complete-session net, positive net excluding the largest winner, and higher mean net R than control. Failure keeps it observational. No automatic promotion or broker authorization.
 
 ## Visual review · historical only
 

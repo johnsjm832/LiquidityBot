@@ -1,5 +1,9 @@
 # Research status · 2026-12-22
 
+## Build 14 · observational mode only
+
+After noon ET set local APCA_PAPER_KEY and APCA_PAPER_SECRET, run python3 shadow.py --capture YYYY-MM-DD once per session. GET only. Reports current account block flag, open QQQ order count and position presence on new capture. Local Alpaca IEX bars persist under data/shadow. Run python3 shadow.py to rebuild reports/LiquidityBot-Shadow.html offline. Export notes separately. Missing minutes truncate replay. No scheduler, submissions or fill tracking. December 14–22 yielded seven passes. June 26 is a selected historical signal for comparison only.
+
 ## Build 13 · QQQ remains observational
 
 June–August 2026 consumed. 64 IEX mornings, 47 complete through 11:59, 61 control trades. One qualifying simulated trade (+1.03R), zero without that winner. No recalibration. Reproduce with python3 holdout.py from data/holdout/YYYY-MM-DD.csv (raw Alpaca IEX 09:30–11:59 ET, symbol,Unix seconds,OHLC,volume,VWAP, LF without trailing newline).

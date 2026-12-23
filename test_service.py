@@ -53,3 +53,23 @@ class JournalTest(unittest.TestCase):
                     finally:
                         app.shutdown()
                         thread.join()
+
+    def test_missing_vs_excluded_and_recovery(self):
+        from monitor import init
+        bars = fixtures.Routing().bars((98,100,98,99),101,60)
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        init(db)
+        def run(data):
+            with patch('monitor.fetch',return_value=data):
+                return capture(db,'QQQ',fixtures.Routing.day,60)
+        self.assertIn('no evaluation',run(bars[1:]))
+        self.assertIn('Incomplete evaluation',run(bars[:34]+bars[35:47]+bars[48:]))
+        row = json.loads(db.execute('SELECT payload FROM sessions').fetchone()[0])
+        self.assertEqual((row['absent'],row['excluded'],row['missing']),(2,24,26))
+        self.assertEqual(len(row['checks']),1)
+        self.assertIn('60/60 usable',run(bars))
+        with self.assertRaises(ValueError):
+            run(bars[:15]+bars[14:])
+        with self.assertRaises(ValueError):
+            run(bars[:10]+bars[11:])

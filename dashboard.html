@@ -26,7 +26,7 @@ function draw(){
  function dot(i,v){ctx.beginPath();ctx.arc((i+.5)*step,y(v),5,0,7);ctx.fillStyle='#ffdb79';ctx.fill()}
  if(levels.length)dot(r.minute,levels[0])
  if(r.exit)dot(...r.exit)
- el('details').textContent=[r.state,...r.checks.map(([i,s])=>clock(i)+' '+s),r.net!=null?r.net+'R':'',r.missing?'Gap: '+r.missing+' minutes withheld':'',levels.length?'Entry / stop / target '+levels.map(x=>x.toFixed(2)).join(' / '):'', 'Captured '+new Date(r.updated*1000).toLocaleString()].filter(Boolean).join(' · ')
+ el('details').textContent=[r.state,...r.checks.map(([i,s])=>clock(i)+' '+s),r.net!=null?r.net+'R':'',r.missing?'First gap '+clock(a.length)+' ET · '+(r.absent==null?r.missing+' minutes withheld':r.absent+' absent · '+r.excluded+' later candles excluded'):'',levels.length?'Entry / stop / target '+levels.map(x=>x.toFixed(2)).join(' / '):'', 'Captured '+new Date(r.updated*1000).toLocaleString()].filter(Boolean).join(' · ')
  el('notes').textContent=(r.notes||[]).map(([t,s])=>new Date(t*1000).toLocaleString()+'  '+s).join('\n')
  plot.onpointermove=e=>read(Math.floor(e.offsetX/step))
  function read(i){if(a[i])el('read').textContent=clock(i)+' ET   '+a[i].map((v,j)=>'OHLCV'[j]+' '+v.toFixed(2)).join('   ')}

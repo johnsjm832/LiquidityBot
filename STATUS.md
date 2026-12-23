@@ -1,5 +1,9 @@
 # Research status · 2026-12-22
 
+## Railway shadow service
+
+Mount /data for SQLite and set DASHBOARD_PASSWORD (at least 16 characters), username research. Add APCA_PAPER_KEY and APCA_PAPER_SECRET for IEX. HTTPS only. BTC uses Coinbase USD with typical price as a VWAP proxy. Minute polling during 09:30–12:00 ET, same-day catch-up on restart. Closed bars only. Sessions are recomputed from the opening prefix, gaps truncate, revisions are rejected. Short signals blocked, SPCX observation only. Levels provisional until the full 30 minute horizon. No order endpoints. Latest 120 sessions and 500 notes shown.
+
 ## Build 15 · adaptive research only
 
 Run python3 adaptive.py on the three previously studied splits (September 2025 through May 2026). Each arm gets the same mornings with 91 consecutive minutes. First matching setup at 10:00, 10:15 or 10:30 ET consumes the day even if a short is blocked. Reference range is the first 15 minutes of the study window, including for BTC. QQQ prefers breakout retests then volume momentum, SPY failed sweeps then rotation toward VWAP, BTC retests then sweeps. Reversion targets use the signal-time VWAP distance from the next fill. Compare individual families, combined rules, double costs, delayed fills and hypothetical shorts independently. No borrow costs modeled. Missing metric keys mean no observations. All exploratory, none approved. Shadow console prints an additional comparison, chart retains Build 14.

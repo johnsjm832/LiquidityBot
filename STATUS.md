@@ -1,5 +1,11 @@
 # Research status · 2026-12-22
 
+## Build 15 · adaptive research only
+
+Run python3 adaptive.py on the three previously studied splits (September 2025 through May 2026). Each arm gets the same mornings with 91 consecutive minutes. First matching setup at 10:00, 10:15 or 10:30 ET consumes the day even if a short is blocked. Reference range is the first 15 minutes of the study window, including for BTC. QQQ prefers breakout retests then volume momentum, SPY failed sweeps then rotation toward VWAP, BTC retests then sweeps. Reversion targets use the signal-time VWAP distance from the next fill. Compare individual families, combined rules, double costs, delayed fills and hypothetical shorts independently. No borrow costs modeled. Missing metric keys mean no observations. All exploratory, none approved. Shadow console prints an additional comparison, chart retains Build 14.
+
+QQQ diagnosis on consumed June–August data: 63 complete opening windows, 20 price confirmations, 3 with rising volume, 2 of those missing the full exit horizon. One simulation.
+
 ## Build 14 · observational mode only
 
 After noon ET set local APCA_PAPER_KEY and APCA_PAPER_SECRET, run python3 shadow.py --capture YYYY-MM-DD once per session. GET only. Reports current account block flag, open QQQ order count and position presence on new capture. Local Alpaca IEX bars persist under data/shadow. Run python3 shadow.py to rebuild reports/LiquidityBot-Shadow.html offline. Export notes separately. Missing minutes truncate replay. No scheduler, submissions or fill tracking. December 14–22 yielded seven passes. June 26 is a selected historical signal for comparison only.

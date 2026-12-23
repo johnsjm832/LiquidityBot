@@ -7,6 +7,7 @@ from decimal import Decimal as D
 from pathlib import Path
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
+from adaptive import simulate
 from core_data import Bar, start
 from engine import Policy, execute_day
 from strategies import context, contextual
@@ -53,13 +54,19 @@ def record(day, raw):
         bars.append(Bar(int(stamp.timestamp()),o,h,l,c,v,v*vw))
     policy = Policy()
     trades, rejected = execute_day(day, {'QQQ':bars}, contextual, policy, policy.capital)
+    seen, alternative, skipped = simulate(day, "QQQ", bars, policy)
+    comparison = "No setup in available bars"
+    if seen:
+        name, minute, side = seen[0]
+        status = "simulated" if alternative else ", ".join(skipped)
+        comparison = f"{name} at +{minute}m ({status})"
     info = context('QQQ',bars[:30])
     reason = 'Missing opening data' if len(bars)<30 else 'Flat opening range'
     if info:
         reason = ('Signal · ' if info[1] else 'Pass · ') + info[2].replace('_',' ')
     if rejected:
         reason += ' · '+', '.join(rejected)
-    row = dict(day=str(day),symbol='QQQ',split='IEX · historical',decision=reason,levels=[])
+    row = dict(day=str(day),symbol='QQQ',split='IEX · historical',decision=reason,comparison=comparison,levels=[])
     if trades:
         t, = trades
         bars = bars[:1+(t['exit_bar']-start(day))//60]
@@ -76,7 +83,7 @@ def render(folder, output):
     rows = []
     for path in sorted(folder.glob('????-??-??.json'),reverse=True):
         row = record(date.fromisoformat(path.stem),json.loads(path.read_text()))
-        print(row['day'],row['decision'],row.get('net','—'))
+        print(row['day'],row['decision'],row.get('net','—'), 'Adaptive:', row['comparison'])
         if row['candles']:
             rows.append(row)
     if not rows:

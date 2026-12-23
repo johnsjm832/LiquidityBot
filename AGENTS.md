@@ -5,6 +5,7 @@ Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is th
 | Task | Entry point |
 | --- | --- |
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
+| Instrument-specific candidates | adaptive.py, adaptive_results.json, test_adaptive.py |
 | Shadow review and paper snapshot | shadow.py, test_shadow.py, review.html |
 | Historical chart and review notes | visual.py, review.html, test_visual.py |
 | Paired exit comparison | exits.py, exit_results.json, test_exits.py |

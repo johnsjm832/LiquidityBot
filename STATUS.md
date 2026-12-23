@@ -1,4 +1,4 @@
-# Research status · 2026-12-22
+# Research status · 2026-12-23
 
 ## Feed checks · December 23, 2026
 
@@ -6,7 +6,13 @@ Only the continuous prefix drives decisions. Absent counts missing timestamps. E
 
 ## Railway shadow service
 
-Mount /data for SQLite and set DASHBOARD_PASSWORD (at least 16 characters), username research. Add APCA_PAPER_KEY and APCA_PAPER_SECRET for IEX. HTTPS only. BTC uses Coinbase USD with typical price as a VWAP proxy. Minute polling during 09:30–12:00 ET, same-day catch-up on restart. Closed bars only. Sessions are recomputed from the opening prefix, gaps truncate, revisions are rejected. Short signals blocked, SPCX observation only. Levels provisional until the full 30 minute horizon. No order endpoints. Latest 120 sessions and 500 notes shown.
+Shadow version 2. Minute collection from 09:30 to noon New York time. BTC uses Coinbase BTC-USD and a typical-price VWAP approximation. See README.md for Railway configuration, health and recovery.
+
+Use each original closed bar, including turnover. Preserve provider changes separately. An evaluation first observed within its decision minute schedules the following minute's open. Later discovery is replay only. Fill prices are candle proxies. Settle on the first observed stop, target or 30-minute timeout. Unresolved gaps stay visible. Shorts remain disabled and SPCX remains observation only.
+
+All active instruments share one daily 10,000-unit simulated portfolio per mode. The journal serializes sizing in receipt order and reserves same-minute exits through the minute. Position size, portfolio exposure and daily planned loss share the existing engine limits. Skip targets that cannot pay modeled round-trip costs. Replays have separate budgets and may be processed in a different order from a live session. No broker orders.
+
+The historical 91-minute matched comparison remains a separate benchmark with independent symbol sizing and its original cost and timing assumptions.
 
 ## Build 15 · adaptive research only
 

@@ -3,18 +3,26 @@ body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1
 </style>
 <small>LIQUIDITYBOT / SHADOW ONLY</small><h1>Morning journal</h1>
 <p>09:30–12:00 New York · Closed minutes · No orders<br>BTC-USD Coinbase (typical price approximates VWAP) · Equities IEX</p>
-<p id="feeds"></p><select id="pick" aria-label="Session"></select>
-<p id="details"></p><canvas id="plot"></canvas><p id="read"></p>
-<form id="form"><input id="body" required maxlength="500" placeholder="Observation for this session"><button>Save note</button></form>
+<b id="health" role="status">Checking collector…</b><p id="feeds"></p><select id="pick" aria-label="Session"></select>
+<p id="details"></p><p id="timing"></p><canvas id="plot"></canvas><p id="read"></p>
+<form id="form" hidden><input id="body" required maxlength="500" placeholder="Observation for this session"><button>Save note</button></form>
 <p id="notes"></p><hr>
 <script>
 const el=id=>document.getElementById(id), pick=el('pick'), plot=el('plot')
 let rows={},step=1
 function clock(i){return new Date((570+i)*60000).toISOString().slice(11,16)}
+function when(t){
+ return new Date(t*1000).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour12:false})
+}
 function draw(){
  const r=rows[pick.value],w=plot.clientWidth
  plot.width=w*2;plot.height=620
+ for(const name of ['details','notes','read','timing'])el(name).textContent=''
+ plot.onpointermove=null
  if(!r)return
+ el('notes').textContent=(r.notes||[]).map(([t,s])=>new Date(t*1000).toLocaleString()+'  '+s).join('\n')
+ el('details').textContent=r.state
+ if(!r.candles.length)return
  const ctx=plot.getContext('2d');ctx.scale(2,2)
  const a=r.candles, levels=r.levels||[], hi=Math.max(...a.map(b=>b[1]),...levels),lo=Math.min(...a.map(b=>b[2]),...levels)
  step=(w-82)/a.length
@@ -26,8 +34,19 @@ function draw(){
  function dot(i,v){ctx.beginPath();ctx.arc((i+.5)*step,y(v),5,0,7);ctx.fillStyle='#ffdb79';ctx.fill()}
  if(levels.length)dot(r.minute,levels[0])
  if(r.exit)dot(...r.exit)
- el('details').textContent=[r.state,...r.checks.map(([i,s])=>clock(i)+' '+s),r.net!=null?r.net+'R':'',r.missing?'First gap '+clock(a.length)+' ET · '+(r.absent==null?r.missing+' minutes withheld':r.absent+' absent · '+r.excluded+' later candles excluded'):'',levels.length?'Entry / stop / target '+levels.map(x=>x.toFixed(2)).join(' / '):'', 'Captured '+new Date(r.updated*1000).toLocaleString()].filter(Boolean).join(' · ')
- el('notes').textContent=(r.notes||[]).map(([t,s])=>new Date(t*1000).toLocaleString()+'  '+s).join('\n')
+ const summary=[r.mode||'Legacy replay',r.state,...r.checks.map(([i,s])=>clock(i)+' '+s)]
+ if(r.net!=null)summary.push('Net '+r.net+'R')
+ if(r.missing)summary.push('First gap '+clock(a.length)+' ET · '+(r.absent==null?r.missing+' minutes withheld':r.absent+' absent · '+r.excluded+' later candles excluded'))
+ if(levels.length)summary.push('Entry / stop / target '+levels.map(x=>x.toFixed(2)).join(' / '))
+ if(r.order)summary.push(r.order.units+' units · $'+Number(r.order.notional).toFixed(2)+' exposure')
+ if(r.revisions)summary.push(r.revisions+' candle revisions logged · original inputs retained')
+ el('details').textContent=summary.join(' · ')
+ const timing=[]
+ if(r.decision)timing.push('Decision '+when(r.decision)+' ET','Observed '+when(r.received)+' ET')
+ if(r.entry_at)timing.push('Simulated entry '+when(r.entry_at)+' ET')
+ if(r.exit)timing.push('Exit candle '+clock(r.exit[0])+' ET')
+ timing.push('Last update '+new Date(r.updated*1000).toLocaleString())
+ el('timing').textContent=timing.join(' · ')
  plot.onpointermove=e=>read(Math.floor(e.offsetX/step))
  function read(i){if(a[i])el('read').textContent=clock(i)+' ET   '+a[i].map((v,j)=>'OHLCV'[j]+' '+v.toFixed(2)).join('   ')}
  read(a.length-1)
@@ -35,11 +54,13 @@ function draw(){
 async function refresh(){
  try{let response=await fetch('/journal');if(!response.ok)throw Error()
  const data=await response.json(),old=pick.value;rows=data.rows
+ el('health').textContent=data.health.ready?'Collector ready':'Collector degraded · '+data.health.problems.join(' | ')
+ el('health').style.color=data.health.ready?'#54ddc4':'#ffbc79'
  el('feeds').textContent=Object.entries(data.status).map(([k,v])=>k+' · '+v).join(' | ')
  pick.replaceChildren(...Object.keys(rows).map(k=>new Option(k,k)))
  if(rows[old])pick.value=old
  el('form').hidden=!pick.value;draw()
- }catch{el('feeds').textContent='Refresh failed. Display may be stale.'}
+ }catch{el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
 }
 el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await fetch('/note',{method:'POST',headers:{'X-Journal':'1'},body:JSON.stringify({key:pick.value,body:b.value})});if(r.ok){b.value='';refresh()}else alert('Note was not saved')}
 pick.onchange=draw;onresize=draw;refresh();setInterval(refresh,30000)

@@ -44,6 +44,12 @@ class JournalTest(unittest.TestCase):
                             self.assertEqual(call('/healthz',False)[0],200)
                             self.assertEqual(call('/',False)[0],401)
                             self.assertEqual(call('/journal',False)[0],401)
+                            self.assertEqual(call('/readyz',False)[0],401)
+                            app.status['BTC']='Collection failed'
+                            self.assertEqual(call('/readyz')[0],503)
+                            self.assertEqual(call('/healthz')[0],200)
+                            app.heartbeat['at']=0
+                            self.assertEqual(call('/healthz')[0],503)
                             self.assertEqual(call('/service.py')[0],404)
                             self.assertIn(b'-10.81R',call('/')[1])
                             body = json.dumps(dict(key=str(fixtures.Routing.day)+' BTC',body='saved observation'))
@@ -73,3 +79,31 @@ class JournalTest(unittest.TestCase):
             run(bars[:15]+bars[14:])
         with self.assertRaises(ValueError):
             run(bars[:10]+bars[11:])
+
+    def test_recovery_and_rotation(self):
+        from monitor import init, snapshot
+        from contextlib import closing
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder, closing(sqlite3.connect(':memory:')) as db:
+            init(db)
+            with db:
+                db.execute("INSERT INTO notes VALUES ('id',1,'saved')")
+            for i in (1,2,3):
+                target = snapshot(db,folder,date(2026,1,i))
+            self.assertEqual(len(list(Path(folder).glob('journal-*.sqlite'))),2)
+            with closing(sqlite3.connect(target)) as saved, closing(sqlite3.connect(':memory:')) as recovered:
+                saved.backup(recovered)
+                self.assertEqual(recovered.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+                self.assertEqual(recovered.execute('SELECT body FROM notes').fetchone()[0],'saved')
+
+    def test_readiness(self):
+        from datetime import datetime
+        from monitor import readiness, NY, SYMBOLS
+        now = datetime(2026,1,5,12,10,tzinfo=NY)
+        rows = {'2026-01-05 '+s:dict(candles=[1]*150) for s in SYMBOLS}
+        beat = now.timestamp()
+        self.assertTrue(readiness({},rows,beat,now)['ready'])
+        self.assertFalse(readiness({},rows,beat-181,now)['ready'])
+        self.assertFalse(readiness({'QQQ':'Missing APCA_PAPER_KEY'},rows,beat,now)['ready'])
+        rows['2026-01-05 BTC']['candles'].pop()
+        self.assertFalse(readiness({},rows,beat,now)['ready'])

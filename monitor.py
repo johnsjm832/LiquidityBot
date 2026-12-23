@@ -1,6 +1,8 @@
 """Collect closed morning candles. Only data endpoints, never broker orders."""
 import json
 import os
+from pathlib import Path
+from contextlib import closing
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -8,10 +10,8 @@ from decimal import Decimal as D
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlencode
 
-from adaptive import simulate, choose, WINDOWS
 from core_data import Bar, complete, start
-from engine import Policy
-from experiment import outcome
+from forward import VERSION, analyze
 from sessions import NY
 
 SYMBOLS = ('BTC','QQQ','SPY','SPCX')
@@ -26,6 +26,11 @@ def init(db):
     with db:
         db.execute('CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, payload TEXT)')
         db.execute('CREATE TABLE IF NOT EXISTS notes (id TEXT, stamp INTEGER, body TEXT)')
+        db.execute('''CREATE TABLE IF NOT EXISTS bar_log (
+            seq INTEGER PRIMARY KEY, id TEXT, minute INTEGER, received INTEGER, data TEXT)''')
+        db.execute('CREATE INDEX IF NOT EXISTS by_session ON bar_log(id,seq)')
+        db.execute('''CREATE TABLE IF NOT EXISTS events (
+            seq INTEGER PRIMARY KEY, id TEXT, received INTEGER, kind TEXT, payload TEXT)''')
 
 
 def fetch(symbol, first, end):
@@ -57,80 +62,129 @@ def fetch(symbol, first, end):
             for b in data.get('bars') or []]
 
 
-def analyze(day, symbol, bars, expected):
-    n = len(bars)
-    if not (n and n <= expected and complete(bars,day,required=n)):
-        raise ValueError('invalid or missing minute')
-    row = dict(symbol=symbol,day=str(day),candles=[[float(x) for x in b[1:6]] for b in bars],
-               state='Opening range forming' if n<30 else 'No setup',checks=[])
-    if symbol == 'SPCX':
-        row.update(state='Observation only')
-    else:
-        seen, trades, skipped = simulate(day,symbol,bars,Policy())
-        for i in WINDOWS:
-            if i>n:
-                break
-            pick = choose(symbol,bars[:i])
-            row['checks'].append([i,pick[0] if pick else 'Pass'])
-            if pick:
-                break
-        if seen:
-            name, i, side = seen[0]
-            row.update(setup=name,minute=i,state='Short disabled' if side<0 else 'Awaiting entry candle')
-            if side>0 and n>i:
-                signal = choose(symbol,bars[:i])[1]
-                entry = bars[i].opening
-                row.update(state='Awaiting full simulation window',
-                           levels=[float(entry),float(entry-signal.distance),
-                                   float(entry+signal.distance*signal.reward)])
-                if trades:
-                    t, = trades
-                    row.update(state=t['reason'],net=round(float(outcome(t)),3),
-                               exit=[(t['exit_bar']-start(day))//60,float(t['price'])])
-                elif 'incomplete_horizon' not in skipped:
-                    row.update(state=', '.join(skipped) or 'Skipped')
-                    row.pop('levels')
-    row['missing'] = expected-n
-    return row
+def first_seen(db, key, prefix, received):
+    """Freeze initial inputs. Retain revisions including turnover for review."""
+    first, latest = {}, {}
+    for i, raw in db.execute('SELECT minute,data FROM bar_log WHERE id=? ORDER BY seq',(key,)):
+        first.setdefault(i,raw)
+        latest[i] = raw
+    if len(prefix)<len(first):
+        raise ValueError('shortened data prefix')
+    frozen, changes = [], []
+    for i,b in enumerate(prefix):
+        if i not in latest or tuple(map(D,json.loads(latest[i]))) != b[1:]:
+            db.execute('INSERT INTO bar_log(id,minute,received,data) VALUES (?,?,?,?)',
+                       (key,i,received,json.dumps([str(x) for x in b[1:]])))
+            if i in latest:
+                changes.append(i)
+        frozen.append(Bar(b.stamp,*map(D,json.loads(first[i]))) if i in first else b)
+    return frozen, changes
 
 
-def capture(db,symbol,day,count):
-    first = start(day)
-    bars = fetch(symbol,first,first+60*count)
-    offsets = [b.stamp-first for b in bars]
-    if (offsets != sorted(set(offsets)) or
+def event(db,key,received,kind,value):
+    db.execute('INSERT INTO events(id,received,kind,payload) VALUES (?,?,?,?)',
+               (key,received,kind,json.dumps(value)))
+
+
+def capture(db,symbol,day,count,*,received=None):
+    origin = start(day)
+    if symbol not in SYMBOLS or not 1<=count<=150:
+        raise ValueError('invalid session')
+    bars = fetch(symbol,origin,origin+60*count)
+    received = int(time.time()) if received is None else received
+    offsets = [b.stamp-origin for b in bars]
+    if (received < origin+60*count or offsets != sorted(set(offsets)) or
             any(t%60 or not 0 <= t < count*60 for t in offsets)):
         raise ValueError('invalid minute sequence')
     prefix = []
     for bar in bars:
-        if bar.stamp != first+60*len(prefix):
+        if bar.stamp != origin+60*len(prefix):
             break
         prefix.append(bar)
-    if not prefix:
-        return 'Opening candle unavailable · no evaluation'
-    row = analyze(day,symbol,prefix,count)
-    row['absent'] = count-len(bars)
-    row['excluded'] = len(bars)-len(prefix)
-    if row['missing'] and symbol != 'SPCX':
-        if 'setup' not in row and len(prefix)<max(WINDOWS):
-            row['state'] = 'Incomplete evaluation · data gap'
-        elif row['state'].startswith('Awaiting'):
-            row['state'] = 'Unresolved signal · data gap'
-    row['updated'] = int(time.time())
+    if prefix and not complete(prefix,day,required=len(prefix)):
+        raise ValueError('invalid candle')
     key = str(day)+' '+symbol
     with db:
-        old = db.execute('SELECT payload FROM sessions WHERE id=?',(key,)).fetchone()
-        if old and json.loads(old[0])['candles'] != row['candles'][:len(json.loads(old[0])['candles'])]:
-            raise ValueError('provider revision')
-        db.execute('INSERT OR REPLACE INTO sessions VALUES (?,?)',(key,json.dumps(row)))
-    return (f"{len(prefix)}/{count} usable · {row['absent']} absent · "
+        db.execute('BEGIN IMMEDIATE')
+        sessions = {k:json.loads(v) for k,v in db.execute(
+            'SELECT id,payload FROM sessions WHERE id LIKE ?', (str(day)+' %',))}
+        old = sessions.get(key)
+        if old and old.get('version')!=VERSION:
+            event(db,key,received,'legacy',old)
+            old = None
+        frozen, changes = first_seen(db,key,prefix,received)
+        if not frozen:
+            row = dict(symbol=symbol, day=str(day), version=VERSION, candles=[],checks=[],
+                       missing=count,state='Opening candle unavailable · no evaluation')
+        else:
+            row = analyze(day,symbol,frozen,count,received=received,previous=old,
+                          peers=sessions.values())
+        if changes:
+            event(db,key,received,'revision',dict(minutes=changes,version=VERSION))
+        row.update(absent=count-len(bars),excluded=len(bars)-len(frozen),updated=received,
+                   revisions=(old or {}).get('revisions',0)+len(changes))
+        if not old or any(old.get(k)!=row.get(k) for k in ('state','checks','order','exit')):
+            event(db,key,received,'decision',{k:v for k,v in row.items() if k!='candles'})
+        db.execute('''INSERT INTO sessions VALUES (?,?)
+                      ON CONFLICT(id) DO UPDATE SET payload=excluded.payload''',(key,json.dumps(row)))
+    return (f"{len(frozen)}/{count} usable · {row['absent']} absent · "
             f"{row['excluded']} excluded · {row['state']}")
 
 
-def collect(path,status):
+def snapshot(db, directory, day):
+    """One verified local recovery point per day. Never overwrite the active journal."""
+    directory = Path(directory)
+    directory.mkdir(exist_ok=True)
+    target = directory / f'journal-{day}.sqlite'
+    if target.exists():
+        return target
+    temp = target.with_suffix('.partial')
+    try:
+        temp.unlink(missing_ok=True)
+        with closing(sqlite3.connect(temp)) as copy:
+            db.backup(copy)
+            if copy.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:
+                raise sqlite3.DatabaseError('journal check failed')
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    for old in sorted(directory.glob('journal-????-??-??.sqlite'))[:-2]:
+        old.unlink()
+    return target
+
+
+def readiness(status, rows, heartbeat, now):
+    """Ingestion checks are separate from process liveness."""
+    day = now.date()
+    count = min(150,(int(now.timestamp())-start(day)-10)//60)
+    problems = []
+    if now.timestamp()-heartbeat>180:
+        problems.append('Collector heartbeat stale')
+    if status.get('Backup','').startswith('Failed'):
+        problems.append('Local snapshot failed')
+    for symbol in SYMBOLS:
+        if symbol!='BTC' and day.weekday()>=5:
+            continue
+        message = status.get(symbol, '')
+        if message.startswith(('Missing ', 'Collection failed')):
+            problems.append(symbol+' · '+message)
+            continue
+        if count<=0:
+            continue
+        row = rows.get(str(day)+' '+symbol)
+        if not row or not row['candles']:
+            problems.append(symbol+' · no accepted candles')
+        elif (row.get('missing') or len(row['candles'])<count-2 or
+              (count==150 and now.timestamp()>=start(day)+9300 and len(row['candles'])<150)):
+            problems.append(symbol+' · incomplete or stale data')
+    return dict(ready=not problems, problems=problems, heartbeat=heartbeat)
+
+
+def collect(path,status,heartbeat):
     db = sqlite3.connect(path)
     done = {}
     last_error = {}
+    backed_up = None
     while True:
         now = datetime.now(NY)
         day = now.date()
@@ -161,4 +215,14 @@ def collect(path,status):
                     last_error[symbol] = time.monotonic()+300
                 status[symbol] = 'Collection failed · '+(f'HTTP {code}' if code else type(exc).__name__)
                 print(symbol,status[symbol],getattr(exc,'code',''),flush=True)
+        heartbeat['at'] = int(time.time())
+        if now.timestamp() >= start(day)+9300 and backed_up!=day:
+            try:
+                snapshot(db, Path(path).parent/'shadow-recovery', day)
+                status['Backup'] = 'Local snapshot verified · '+str(day)
+                print(status['Backup'],flush=True)
+                backed_up = day
+            except (OSError,sqlite3.Error) as exc:
+                status['Backup'] = 'Failed · '+type(exc).__name__
+                print(status['Backup'],flush=True)
         time.sleep(60)

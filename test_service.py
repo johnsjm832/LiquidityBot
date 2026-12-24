@@ -44,6 +44,8 @@ class JournalTest(unittest.TestCase):
                             self.assertEqual(call('/healthz',False)[0],200)
                             self.assertEqual(call('/',False)[0],401)
                             self.assertEqual(call('/journal',False)[0],401)
+                            self.assertEqual(call('/btc',False)[0],401)
+                            self.assertFalse(json.loads(call('/btc')[1])['live'])
                             self.assertEqual(call('/readyz',False)[0],401)
                             app.status['BTC']='Collection failed'
                             self.assertEqual(call('/readyz')[0],503)

@@ -1,8 +1,9 @@
 # LiquidityBot
 
-QQQ, SPY and BTC research and a read-only market feed with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution, third-party packages or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+QQQ, SPY and BTC research and a read-only market feed with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
 ## Railway observation service
+Install requirements.txt for the service and stream tests. The authenticated /btc route serves the latest Coinbase Exchange BTC-USD trade and associated quotes. The browser refreshes every two seconds while visible. A heartbeat alone never counts as a tradable quote. Ticks older than 15 seconds are hidden. The independent candle collector remains the strategy input. During 09:30–12:00 ET, btc_samples records at most one tick per receipt second for seven days, with separate exchange and receipt timestamps. Samples are not a complete order book or a fill guarantee.
 
 Run one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). The service reads APCA_PAPER_KEY and APCA_PAPER_SECRET for IEX. These are distinct from the offline downloader settings below. Without the pair only the public BTC feed works. No order submission. The Docker build runs the journal and simulator smoke tests before startup.
 

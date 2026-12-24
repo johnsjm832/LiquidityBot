@@ -3,6 +3,10 @@ body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1
 </style>
 <small>LIQUIDITYBOT / SHADOW ONLY</small><h1>Morning journal</h1>
 <p>09:30–12:00 New York · Closed minutes · No orders<br>BTC-USD Coinbase (typical price approximates VWAP) · Equities IEX</p>
+<section style="background:#152b3c;border-radius:8px;padding:1rem;margin:1rem 0">
+<small>COINBASE · BTC-USD / TRADE TICKER</small>
+<h2 id="last">Connecting…</h2><div id="quote">Waiting for a fresh quote</div>
+</section>
 <b id="health" role="status">Checking collector…</b><p id="feeds"></p><select id="pick" aria-label="Session"></select>
 <p id="details"></p><p id="timing"></p><canvas id="plot"></canvas><p id="read"></p>
 <form id="form" hidden><input id="body" required maxlength="500" placeholder="Observation for this session"><button>Save note</button></form>
@@ -63,5 +67,20 @@ async function refresh(){
  }catch{el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
 }
 el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await fetch('/note',{method:'POST',headers:{'X-Journal':'1'},body:JSON.stringify({key:pick.value,body:b.value})});if(r.ok){b.value='';refresh()}else alert('Note was not saved')}
+async function updateTicker(){
+ try{
+  if(document.hidden)return
+  const res=await fetch('/btc',{signal:AbortSignal.timeout(4000)})
+  if(!res.ok)throw Error()
+  const {tick,live}=await res.json()
+  if(!live)throw Error()
+  el('last').textContent='$'+tick.price.toFixed(2)+' · '+when(tick.exchange)+' ET'
+  el('quote').textContent='Bid '+tick.bid.toFixed(2)+'   ·   Ask '+tick.ask.toFixed(2)+'   ·   Spread $'+tick.spread.toFixed(2)+'   ·   Last trade '+tick.size+' BTC'
+ }catch{
+  el('last').textContent='Ticker unavailable'
+  el('quote').textContent='Minute candles run separately.'
+ }finally{setTimeout(updateTicker,2000)}
+}
+updateTicker()
 pick.onchange=draw;onresize=draw;refresh();setInterval(refresh,30000)
 </script>

@@ -1,6 +1,7 @@
 """Authenticated observation journal, no trading endpoints."""
 import base64, hmac, sqlite3, time, threading
 from contextlib import closing
+from btc_stream import Ticker, stream
 from monitor import init, collect, readiness
 from datetime import datetime
 from sessions import NY
@@ -57,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,b'{"status":"ok"}')
         if not self.authorized():
             return self.reply(401)
+        if self.path=='/btc':
+            return self.reply(200,json.dumps(self.server.ticker.snapshot(time.time())).encode())
         if self.path=='/':
             return self.reply(200,self.server.page,'text/html; charset=utf-8')
         if self.path in ('/journal','/readyz'):
@@ -72,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(503,b'{"ready":false,"problems":["Journal unavailable"]}')
             status = self.server.status.copy()
             check = readiness(status,rows,self.server.heartbeat['at'],datetime.now(NY))
+            if not self.server.ticker.snapshot(time.time())['live']:
+                check['ready'] = False
+                check['problems'].append('BTC ticker stale or connecting')
             if self.path=='/readyz':
                 return self.reply(200 if check['ready'] else 503,json.dumps(check).encode())
             return self.reply(200,json.dumps(dict(rows=rows,status=status,health=check)).encode())
@@ -107,6 +113,7 @@ def server(port,path,password):
     with closing(sqlite3.connect(path)) as db:
         init(db)
     app = ThreadingHTTPServer(('0.0.0.0',port),Handler)
+    app.ticker = Ticker()
     app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
     app.db, app.status = path, {}
     app.heartbeat = {'at':int(time.time())}
@@ -125,5 +132,6 @@ if __name__=='__main__':
         os.setuid(65532)
     with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
         threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
+        threading.Thread(target=stream,args=(app.db,app.ticker),daemon=True).start()
         print('Authenticated journal ready')
         app.serve_forever()

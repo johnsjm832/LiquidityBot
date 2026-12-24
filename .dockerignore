@@ -1,4 +1,7 @@
 *
+!btc_stream.py
+!test_btc_stream.py
+!requirements.txt
 !service.py
 !monitor.py
 !dashboard.html

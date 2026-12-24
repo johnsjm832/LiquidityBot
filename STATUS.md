@@ -1,4 +1,8 @@
-# Research status · 2026-12-23
+# Research status · 2026-12-24
+
+## Coinbase BTC-USD ticker · December 24
+
+Public ticker and heartbeat subscription with reconnect backoff. Quotes are observational. Missing ticker data degrades readiness without stopping candle collection. No changes to model timing or cost assumptions.
 
 ## Feed checks · December 23, 2026
 

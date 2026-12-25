@@ -5,6 +5,7 @@ Read STATUS.md first. Active Coinbase research covers BTC, ETH, ZEC and SOL. Kee
 | Task | Entry point |
 | --- | --- |
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
+| Coinbase event study and paired SOL test | BUILD17.md, SOL17.md, crypto_screen.py, test_crypto_screen.py, crypto_screen_results.json |
 | Continuous crypto candles and backfill | crypto_history.py, test_btc_stream.py |
 | Coinbase public ticker | btc_stream.py, test_btc_stream.py, requirements.txt |
 | Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, railway.toml |

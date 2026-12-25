@@ -1,12 +1,11 @@
 <style>
 body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1px solid #456779;border-radius:6px;padding:.7em}input{width:65%}canvas{width:100%;height:310px;background:#0b151f}#notes{white-space:pre-wrap;overflow-wrap:anywhere}#feeds{font-size:.83rem}button{cursor:pointer}hr{border:1px solid #365064;margin:2rem 0}
 </style>
-<small>LIQUIDITYBOT / SHADOW ONLY</small><h1>Morning journal</h1>
-<p>09:30–12:00 New York · Closed minutes · No orders<br>BTC-USD Coinbase (typical price approximates VWAP) · Equities IEX</p>
-<section style="background:#152b3c;border-radius:8px;padding:1rem;margin:1rem 0">
-<small>COINBASE · BTC-USD / TRADE TICKER</small>
-<h2 id="last">Connecting…</h2><div id="quote">Waiting for a fresh quote</div>
-</section>
+<small>LIQUIDITYBOT / RESEARCH ONLY</small><h1>Crypto markets</h1>
+<p>Coinbase USD · 24-hour observation · No orders</p>
+<div style="overflow:auto"><table><thead><tr><th>Pair</th><th>Last</th><th>Bid</th><th>Ask</th><th>Spread (bp)</th></tr></thead><tbody id="markets"></tbody></table></div>
+<p id="quote">Connecting…</p><p id="coverage"></p>
+<h2>BTC morning benchmark</h2><p>09:30–12:00 New York · Closed minutes · Historical equity sessions remain available</p>
 <b id="health" role="status">Checking collector…</b><p id="feeds"></p><select id="pick" aria-label="Session"></select>
 <p id="details"></p><p id="timing"></p><canvas id="plot"></canvas><p id="read"></p>
 <form id="form" hidden><input id="body" required maxlength="500" placeholder="Observation for this session"><button>Save note</button></form>
@@ -58,6 +57,7 @@ function draw(){
 async function refresh(){
  try{let response=await fetch('/journal');if(!response.ok)throw Error()
  const data=await response.json(),old=pick.value;rows=data.rows
+ el('coverage').textContent='1-minute candles in last 24h / 1,440 · '+Object.entries(data.coverage).map(([k,v])=>k+' '+v.minutes).join(' · ')
  el('health').textContent=data.health.ready?'Collector ready':'Collector degraded · '+data.health.problems.join(' | ')
  el('health').style.color=data.health.ready?'#54ddc4':'#ffbc79'
  el('feeds').textContent=Object.entries(data.status).map(([k,v])=>k+' · '+v).join(' | ')
@@ -70,15 +70,19 @@ el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await 
 async function updateTicker(){
  try{
   if(document.hidden)return
-  const res=await fetch('/btc',{signal:AbortSignal.timeout(4000)})
+  const res=await fetch('/markets',{signal:AbortSignal.timeout(4000)})
   if(!res.ok)throw Error()
-  const {tick,live}=await res.json()
-  if(!live)throw Error()
-  el('last').textContent='$'+tick.price.toFixed(2)+' · '+when(tick.exchange)+' ET'
-  el('quote').textContent='Bid '+tick.bid.toFixed(2)+'   ·   Ask '+tick.ask.toFixed(2)+'   ·   Spread $'+tick.spread.toFixed(2)+'   ·   Last trade '+tick.size+' BTC'
+  const markets=await res.json()
+  el('markets').replaceChildren()
+  for(const [pair,{tick,live}] of Object.entries(markets)){
+   const tr=el('markets').insertRow()
+   const fields=live?[tick.price,tick.bid,tick.ask,tick.spread*20000/(tick.bid+tick.ask)].map(v=>v.toFixed(2)):['Stale','—','—','—']
+   for(const value of [pair,...fields])tr.insertCell().textContent=value
+  }
+  el('quote').textContent='Ticker refresh '+when(Date.now()/1000)+' ET · Spreads in basis points'
  }catch{
-  el('last').textContent='Ticker unavailable'
-  el('quote').textContent='Minute candles run separately.'
+  el('markets').replaceChildren()
+  el('quote').textContent='Quotes unavailable. Candle collection runs separately.'
  }finally{setTimeout(updateTicker,2000)}
 }
 updateTicker()

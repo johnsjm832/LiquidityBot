@@ -162,9 +162,7 @@ def readiness(status, rows, heartbeat, now):
         problems.append('Collector heartbeat stale')
     if status.get('Backup','').startswith('Failed'):
         problems.append('Local snapshot failed')
-    for symbol in SYMBOLS:
-        if symbol!='BTC' and day.weekday()>=5:
-            continue
+    for symbol in ('BTC',):
         message = status.get(symbol, '')
         if message.startswith(('Missing ', 'Collection failed')):
             problems.append(symbol+' · '+message)
@@ -189,19 +187,10 @@ def collect(path,status,heartbeat):
         now = datetime.now(NY)
         day = now.date()
         count = min(150,(int(now.timestamp())-start(day)-10)//60)
-        for symbol in SYMBOLS:
-            missing = [k for k in ('APCA_PAPER_KEY','APCA_PAPER_SECRET')
-                       if not os.getenv(k,'').strip()]
-            if symbol != 'BTC' and missing:
-                status[symbol] = 'Missing ' + ', '.join(missing)
-                if symbol=='QQQ' and last_error.get('keys')!=missing:
-                    print('IEX disabled:', status[symbol], flush=True)
-                    last_error['keys'] = missing
+        for symbol in ('BTC',):
+            if count<1:
+                status[symbol] = 'Outside morning benchmark'
                 continue
-            if count<1 or (symbol!='BTC' and day.weekday()>=5):
-                status[symbol] = 'Outside session'
-                continue
-            # Retry the final morning snapshot once after five minutes.
             batch = (day,count,count==150 and now.timestamp()>=start(day)+9300)
             if done.get(symbol)==batch or time.monotonic()<last_error.get(symbol,0):
                 continue

@@ -43,10 +43,40 @@ class StreamTests(unittest.TestCase):
             ws.recv.side_effect=[TimeoutError(),json.dumps(MSG),json.dumps(dict(MSG,sequence=6)),TimeoutError()]
             path=folder+'/journal.db'
             with self.assertRaises(KeyboardInterrupt):
-                stream(path,t)
+                stream(path,{"BTC-USD":t})
             self.assertEqual(ws.send.call_count,2)
             ws.send.assert_called_with(SUBSCRIBE)
             self.assertEqual(t.count,2)
             self.assertFalse(t.snapshot(NOW)['live'])
             with closing(sqlite3.connect(path)) as db:
-                self.assertEqual(db.execute('SELECT sequence FROM btc_samples').fetchall(),[(5,)])
+                self.assertEqual(db.execute('SELECT sequence FROM crypto_quotes').fetchall(),[(5,)])
+
+    def test_products_isolated_across_midnight(self):
+        from btc_stream import PRODUCTS, record, init_crypto
+        self.assertEqual(json.loads(SUBSCRIBE)['product_ids'],list(PRODUCTS))
+        with closing(sqlite3.connect(':memory:')) as db:
+            init_crypto(db)
+            for product in PRODUCTS:
+                t = Ticker(product)
+                msg = dict(MSG, product_id=product, time='2026-12-24T00:00:00Z')
+                now = datetime.fromisoformat(msg['time']).timestamp()
+                tick = t.accept(msg,now)
+                record(db,product,tick)
+                record(db,product,tick)
+                self.assertTrue(t.snapshot(now)['live'])
+            self.assertEqual(db.execute('SELECT count(*) FROM crypto_quotes').fetchone()[0],4)
+
+    def test_candles_are_bounded_and_missing_minutes_stay_missing(self):
+        from btc_stream import init_crypto
+        from crypto_history import backfill, coverage, ingest
+        end = int(NOW)
+        data = [[end+i*60,100,103,101,102,10] for i in (-5,-3,-1,0)]
+        with closing(sqlite3.connect(':memory:')) as db, patch('crypto_history.fetch',return_value=data):
+            init_crypto(db)
+            for _ in range(2):
+                self.assertEqual(ingest(db,'SOL-USD',end-240,end),2)
+            self.assertEqual(coverage(db,end+60)['SOL-USD']['minutes'],2)
+            with self.assertRaises(ValueError):
+                ingest(db,'SOL-USD',end-301*60,end)
+            backfill(db,'ETH-USD',end)
+            self.assertEqual(db.execute('SELECT before FROM backfill').fetchone()[0],end-240*60)

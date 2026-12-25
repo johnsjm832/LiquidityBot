@@ -1,13 +1,13 @@
 # LiquidityBot
 
-QQQ, SPY and BTC research and a read-only market feed with an isolated SpaceX (SPCX) pilot. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+Coinbase spot research for BTC, ETH, ZEC and SOL. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
 ## Railway observation service
-Install requirements.txt for the service and stream tests. The authenticated /btc route serves the latest Coinbase Exchange BTC-USD trade and associated quotes. The browser refreshes every two seconds while visible. A heartbeat alone never counts as a tradable quote. Ticks older than 15 seconds are hidden. The independent candle collector remains the strategy input. During 09:30–12:00 ET, btc_samples records at most one tick per receipt second for seven days, with separate exchange and receipt timestamps. Samples are not a complete order book or a fill guarantee.
+Install requirements.txt for the service and stream tests. Use one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). Coinbase uses public market data. No account or broker orders. The Docker build includes smoke tests.
 
-Run one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). The service reads APCA_PAPER_KEY and APCA_PAPER_SECRET for IEX. These are distinct from the offline downloader settings below. Without the pair only the public BTC feed works. No order submission. The Docker build runs the journal and simulator smoke tests before startup.
-
-- /healthz checks the process and collector heartbeat. Authenticated /readyz returns 503 for unavailable feeds, gaps or stale data during expected sessions. It uses weekdays for equities and may flag exchange holidays. The journal stays readable during degraded service.
+- Authenticated /markets returns all four USD tickers. /btc remains a BTC-only compatibility route. Quotes older than 15 seconds are hidden. crypto_quotes samples the first valid update per product per five-second receipt bucket, retained seven days. Trade-associated quotes are not order book depth.
+- crypto_minutes stores official one-minute USD candles. Overlapping four-hour windows refresh about every five minutes. A persistent cursor requests up to 30 days on initial backfill. Keep 90 days rolling. Requests do not fill absent candles with synthetic prices. Check timestamp continuity before any test. Outages beyond four hours may require separate recovery.
+- /healthz checks process and collector heartbeat. Authenticated /readyz also checks quote and archive freshness for each product and the BTC benchmark. A quiet market may report a stale quote. The dashboard shows rolling candle counts.
 - The dashboard distinguishes forward observations from replay and the independent Build 15 historical table. See STATUS.md for timing and portfolio rules. SPCX never enters a position.
 - The latest snapshot per symbol/day lives in sessions. bar_log and events retain source inputs, changes and decisions. An older session refreshed after upgrade is archived as a legacy event without guessing its original receipt time.
 - After 12:05 New York time the collector creates a checked SQLite snapshot under /data/shadow-recovery and retains two dates. These local copies cannot protect against loss of the entire volume. For recovery, copy a snapshot to an isolated directory, run PRAGMA integrity_check on that copy and verify events and notes before considering any replacement. Never overwrite a running journal.

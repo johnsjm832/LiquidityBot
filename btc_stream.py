@@ -7,16 +7,17 @@ from contextlib import closing
 from datetime import datetime
 from threading import Lock
 
-from sessions import NY
 
 URL = 'wss://ws-feed.exchange.coinbase.com'
-SUBSCRIBE = json.dumps(dict(type='subscribe', product_ids=['BTC-USD'],
+PRODUCTS = ('BTC-USD','ETH-USD','ZEC-USD','SOL-USD')
+SUBSCRIBE = json.dumps(dict(type='subscribe', product_ids=PRODUCTS,
                             channels=['ticker','heartbeat']))
 MAX_AGE = 15
 
 
 class Ticker:
-    def __init__(self):
+    def __init__(self, product='BTC-USD'):
+        self.product = product
         self.lock = Lock()
         self.latest = None
         self.last_seq = -1
@@ -25,7 +26,7 @@ class Ticker:
     def accept(self, msg, now):
         if msg.get('type') == 'error':
             raise ConnectionError('subscription rejected')
-        if msg.get('type') != 'ticker' or msg.get('product_id') != 'BTC-USD':
+        if msg.get('type') != 'ticker' or msg.get('product_id') != self.product:
             return None
         try:
             stamp = datetime.fromisoformat(msg['time'].replace('Z','+00:00'))
@@ -57,53 +58,70 @@ class Ticker:
             self.latest = None
 
 
-def record(db,tick):
-    local = datetime.fromtimestamp(tick['exchange'],NY)
-    if 570 <= local.hour*60+local.minute < 720:
-        with db:
-            db.execute('INSERT OR IGNORE INTO btc_samples VALUES(?,?,?,?,?,?,?,?)',
-                       (int(tick['received']),tick['sequence'],tick['exchange'],tick['received'],
-                        tick['price'],tick['size'],tick['bid'],tick['ask']))
+def init_crypto(db):
+    with db:
+        db.execute('''CREATE TABLE IF NOT EXISTS crypto_quotes (
+            bucket INTEGER, product TEXT, sequence INTEGER, exchange REAL,
+            received REAL, price REAL, size REAL, bid REAL, ask REAL,
+            PRIMARY KEY(bucket,product)) WITHOUT ROWID''')
+        db.execute('''CREATE TABLE IF NOT EXISTS crypto_minutes (
+            stamp INTEGER, product TEXT, o REAL,h REAL,l REAL,c REAL,v REAL,
+            PRIMARY KEY(stamp,product)) WITHOUT ROWID''')
+        db.execute('''CREATE TABLE IF NOT EXISTS backfill (
+            product TEXT PRIMARY KEY, before INTEGER)''')
 
 
-def stream(path, ticker):
+def record(db,product,tick):
+    bucket = int(tick['received'])//5*5
+    with db:
+        db.execute('INSERT OR IGNORE INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?)',
+                   (bucket,product,tick['sequence'],tick['exchange'],tick['received'],
+                    tick['price'],tick['size'],tick['bid'],tick['ask']))
+
+
+def stream(path, tickers):
     from websockets.sync.client import connect
     delay = 1
-    last_sample = last_report = 0
+    last_sample, last_report = {}, {}
     while True:
         try:
             with closing(sqlite3.connect(path)) as db:
-                with db:
-                    db.execute('''CREATE TABLE IF NOT EXISTS btc_samples (
-                        second INTEGER PRIMARY KEY, sequence INTEGER, exchange REAL,
-                        received REAL, price REAL, size REAL, bid REAL, ask REAL)''')
-                    db.execute('DELETE FROM btc_samples WHERE second < ?', (time.time()-7*86400,))
+                init_crypto(db)
                 with connect(URL,open_timeout=10,close_timeout=3) as ws:
                     ws.send(SUBSCRIBE)
                     started = last_good = time.monotonic()
+                    beats = dict.fromkeys(PRODUCTS,started)
                     while True:
                         msg = json.loads(ws.recv(timeout=10))
                         now = time.time()
+                        product = msg.get('product_id')
+                        if msg.get('type') == 'error':
+                            raise ConnectionError('subscription rejected')
+                        if product in beats and msg.get('type')=='heartbeat':
+                            beats[product] = time.monotonic()
+                        if time.monotonic()-min(min(beats.values()),last_good)>60:
+                            raise TimeoutError('stream silent')
+                        if product not in tickers:
+                            continue
+                        ticker = tickers[product]
                         tick = ticker.accept(msg,now)
                         if not tick:
-                            if time.monotonic()-last_good > 60:
-                                raise TimeoutError('ticker quiet')
                             continue
                         last_good = time.monotonic()
                         if last_good-started>30:
                             delay = 1
-                        if int(now)!=last_sample:
-                            record(db,tick)
-                            last_sample = int(now)
-                        if now-last_report>=300:
-                            print('Coinbase BTC-USD ticker active',ticker.count,
+                        bucket = int(now)//5
+                        if bucket!=last_sample.get(product):
+                            record(db,product,tick)
+                            last_sample[product] = bucket
+                        if now-last_report.get(product,0)>=300:
+                            print('Coinbase',product,'ticker active',ticker.count,
                                   'spread',tick['spread'],'age_ms',round((now-tick['exchange'])*1000),
                                   flush=True)
-                            with db:
-                                db.execute('DELETE FROM btc_samples WHERE second < ?', (now-7*86400,))
-                            last_report = now
+                            last_report[product] = now
         except Exception as exc:
-            ticker.disconnect()
+            for ticker in tickers.values():
+                ticker.disconnect()
             print('Coinbase ticker retry',type(exc).__name__,delay,flush=True)
             time.sleep(delay)
             delay = min(60,2*delay)

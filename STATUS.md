@@ -1,4 +1,10 @@
-# Research status · 2026-12-24
+# Research status · 2026-12-25
+
+## Crypto pivot
+
+BTC, ETH and ZEC are the core markets. SOL is a comparison. Observe all four USD pairs continuously on a single Coinbase connection. Retain the original BTC morning simulation as a benchmark. Pause equity ingestion. No signals on new symbols and no order routing.
+
+Next test: compare synchronized 15-minute returns, spread costs and missing minutes before choosing sessions. Exclude gaps, report common sample sizes and keep Coinbase separate from Binance USDT. The rolling archive is a research sample, not a multi-year holdout. See README.md for retention. Historical protocols below remain frozen.
 
 ## Coinbase BTC-USD ticker · December 24
 

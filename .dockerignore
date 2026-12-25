@@ -22,3 +22,4 @@
 !test_adaptive.py
 !test_engine.py
 !test_service.py
+!crypto_history.py

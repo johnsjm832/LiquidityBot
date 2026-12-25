@@ -1,10 +1,11 @@
 # Working agreement
 
-Read STATUS.md first. Core research covers QQQ, SPY and BTC. SpaceX (SPCX) is the sole experimental symbol and must run separately. Keep earlier experiments for regression only. Load only the files needed for the current task.
+Read STATUS.md first. Active Coinbase research covers BTC, ETH, ZEC and SOL. Keep older QQQ, SPY, BTC and isolated SPCX studies unchanged for regression. Load only relevant files.
 
 | Task | Entry point |
 | --- | --- |
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
+| Continuous crypto candles and backfill | crypto_history.py, test_btc_stream.py |
 | Coinbase public ticker | btc_stream.py, test_btc_stream.py, requirements.txt |
 | Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, railway.toml |
 | Shadow decisions and shared limits | forward.py, test_forward.py, engine.py |

@@ -4,7 +4,29 @@
 
 BTC, ETH and ZEC are the core markets. SOL is a comparison. Observe all four USD pairs continuously on a single Coinbase connection. Retain the original BTC morning simulation as a benchmark. Pause equity ingestion. No signals on new symbols and no order routing.
 
-Next test: compare synchronized 15-minute returns, spread costs and missing minutes before choosing sessions. Exclude gaps, report common sample sizes and keep Coinbase separate from Binance USDT. The rolling archive is a research sample, not a multi-year holdout. See README.md for retention. Historical protocols below remain frozen.
+## Build 17 · No rule advanced
+
+[Screen protocol](BUILD17.md) · [SOL follow-up](SOL17.md) · [Results and input hashes](crypto_screen_results.json)
+
+Coinbase Exchange data retrieved December 25, 2026 around 10:46–10:50 UTC. The 30 days ending December 23 had 2,871 of 2,880 quarter hours in common. Exclude windows spanning the December 19 gap. These are native 15-minute candles, not a minute-level coverage claim. A separate four-hour minute audit on December 25 returned 240 bars per product. The 185 Railway log samples are sparse trade-associated spreads, not historical execution costs.
+
+All 16 long-only discovery means fell below the illustrative 20 bp round-trip hurdle. The table reports mean basis points per event on December 14–23. Costs include hypothetical fees, spread and slippage. Actual account costs are unknown. These are candle proxies, not portfolio P&L.
+
+| Market and selected rule | Events | Gross | Same-clock control | Net at 20 bp |
+| --- | ---: | ---: | ---: | ---: |
+| BTC retest | 21 | -8.59 | -5.58 | -28.59 |
+| ETH retest | 20 | 4.74 | 5.37 | -15.26 |
+| ZEC momentum | 34 | 3.88 | 8.51 | -16.12 |
+| SOL momentum | 42 | 9.82 | -3.52 | -10.18 |
+
+ZEC gross drops to -29.62 bp without its largest event. SOL beat its clock control in both periods but its check median was negative. The paired SOL follow-up used 89 and 76 earlier entries. Moving from one to four hours took gross from -1.77 to -15.12 bp and from 1.06 to 1.05 bp respectively. Retire both versions. Treat all evaluated dates as consumed for these hypotheses. Keep BTC shadow rules unchanged. A future test could condition entries on prior BTC trend with a fresh period and a matched control. Do not optimize these dates.
+
+### Reproduction
+
+Run `python3 crypto_screen.py --check` with the private snapshot in `data/build17`. Omit the flag for discovery only. Numerical return and spread fields are basis points. Compare SHA-256 values before interpreting a replay. Retain the original cache outside Git. Missing private files prevent an exact replay.
+
+- Headerless Coinbase Exchange candles obtained through Firecrawl, sorted by ascending UTC epoch seconds, open, high, low, close, base volume. File names are PRODUCT.csv (for example BTC-USD.csv). Request 900-second buckets from November 24 through December 23 UTC inclusive. sep-SOL-USD.csv and oct-SOL-USD.csv use the two SOL17 windows.
+- minute-PRODUCT.csv uses 60-second candles on December 25 from 06:45 through 10:44 UTC. spreads.csv contains UTC log epoch seconds, product and USD spread in chronological order, from Railway ticker-active messages between 06:54 and 10:45 UTC (exclusive end), deployment 17955ca1-f306-410f-af9c-dc24af92a981. The log time and matching minute open only approximate the quote-time midpoint.
 
 ## Coinbase BTC-USD ticker · December 24
 

@@ -2,7 +2,11 @@
 
 ## Crypto pivot
 
-BTC, ETH and ZEC are the core markets. SOL is a comparison. Observe all four USD pairs continuously on a single Coinbase connection. Retain the original BTC morning simulation as a benchmark. Pause equity ingestion. No signals on new symbols and no order routing.
+BTC, ETH and ZEC are the core markets. SOL is a comparison. Observe all four USD pairs continuously on a single Coinbase connection. Retain the original BTC morning simulation as a benchmark. Pause equity ingestion. Build 18 adds a separate experimental paper portfolio. No order routing.
+
+## Build 18 · Experimental paper portfolio
+
+BTC, ETH, ZEC and SOL share a long-only simulation. These are new conditional hypotheses for forward observation. The unfiltered Build 17 rules failed their cost checks. There is no claim of edge. Keep the old BTC morning control separate. See README.md for entry timing, costs, risk and gaps. Preserve version 18 decisions across restarts and separate later rule changes from this cohort.
 
 ## Build 17 · No rule advanced
 

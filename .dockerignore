@@ -23,3 +23,7 @@
 !test_engine.py
 !test_service.py
 !crypto_history.py
+!paper.py
+!test_paper.py
+!crypto_screen.py
+!paper.html

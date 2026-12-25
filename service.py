@@ -3,6 +3,7 @@ import base64, hmac, sqlite3, time, threading
 from contextlib import closing
 from btc_stream import PRODUCTS, Ticker, init_crypto, stream
 from crypto_history import archive, coverage
+import paper
 from monitor import init, collect, readiness
 from datetime import datetime
 from sessions import NY
@@ -59,6 +60,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,b'{"status":"ok"}')
         if not self.authorized():
             return self.reply(401)
+        route, _, query = self.path.partition('?')
+        if route == '/paper':
+            try:
+                with closing(sqlite3.connect(self.server.db)) as db:
+                    info = paper.report(db, query, time.time(), self.server.paper_beat['at'])
+                return self.reply(200, json.dumps(info, allow_nan=False).encode())
+            except ValueError:
+                return self.reply(400)
+            except sqlite3.Error:
+                return self.reply(503)
         if self.path=='/markets':
             now = time.time()
             return self.reply(200,json.dumps({k:t.snapshot(now) for k,t in self.server.tickers.items()}).encode())
@@ -85,6 +96,8 @@ class Handler(BaseHTTPRequestHandler):
                     check['problems'].append(product+' ticker stale or connecting')
                 if time.time()-(counts.get(product,{}).get('last') or 0)>720:
                     check['problems'].append(product+' candles stale or loading')
+            if time.time()-self.server.paper_beat['at'] > 30:
+                check['problems'].append('Paper simulation stale')
             check['ready'] = not check['problems']
             if self.path=='/readyz':
                 return self.reply(200 if check['ready'] else 503,json.dumps(check).encode())
@@ -121,13 +134,16 @@ def server(port,path,password):
     with closing(sqlite3.connect(path)) as db:
         init(db)
         init_crypto(db)
+        paper.init_paper(db)
     app = ThreadingHTTPServer(('0.0.0.0',port),Handler)
     app.tickers = {p:Ticker(p) for p in PRODUCTS}
     app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
     app.db, app.status = path, {}
+    app.paper_beat = {'at':0}
     app.heartbeat = {'at':int(time.time())}
     app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
         'dashboard.html').read_bytes()+b'<small>',1)+b'</html>'
+    app.page = app.page.replace(b'<!--paper-->', Path(__file__).with_name('paper.html').read_bytes())
     return app
 
 
@@ -143,5 +159,6 @@ if __name__=='__main__':
         threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
         threading.Thread(target=stream,args=(app.db,app.tickers),daemon=True).start()
         threading.Thread(target=archive,args=(app.db,),daemon=True).start()
+        threading.Thread(target=paper.run,args=(app.db,app.paper_beat),daemon=True).start()
         print('Authenticated journal ready')
         app.serve_forever()

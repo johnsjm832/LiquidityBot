@@ -2,7 +2,18 @@
 
 ## Crypto pivot
 
-BTC, ETH and ZEC are the core markets. SOL is a comparison. Observe all four USD pairs continuously on a single Coinbase connection. Retain the original BTC morning simulation as a benchmark. Pause equity ingestion. Build 18 adds a separate experimental paper portfolio. No order routing.
+## Build 19 · Experimental, paper only
+
+BTC, ETH and SOL run in the original Build 18 control and separately in Build 19. TAO-USD runs only in Build 19. ZEC paused across both, except settling any existing position. Preserve the BTC morning benchmark and frozen historical universes. Equities remain paused. No broker routing.
+
+TAO diagnostic on Coinbase Exchange via Firecrawl, November 24–December 23 2026 UTC. 2,871 of 2,880 native quarter-hour bars. Run python3 tao_study.py on the private, headerless Build 17 format file data/build17/TAO-USD.csv (SHA-256 a20a379859f00ddb813c10033515b6e46a63300efbbbc6737b0eca0f77694f4f). The initial bounce defined by the prior close produced one event. Switching to its high after inspecting the sample makes both periods exploratory. No independent validation.
+
+| Dates | Events | Gross bp | Other days same clock bp | Net at 20 bp |
+| --- | ---: | ---: | ---: | ---: |
+| Nov 24–Dec 13 | 49 | -20.82 | -7.18 | -40.82 |
+| Dec 14–23 | 22 | 26.57 | 5.47 | 6.57 |
+
+Non-overlapping one-hour next-open proxies with contiguous candles. This tests the raw reclaim pattern only. No evidence yet for fixed periodicity or profitability. Separately 224 of 240 minute bars were observed Dec 25 10:00–13:59 UTC. Log coverage and compare forward fill rates before interpreting returns. Compare common markets over matching times, not all-time totals. TAO competes for slots only in Build 19.
 
 ## Build 18 · Experimental paper portfolio
 

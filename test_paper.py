@@ -6,7 +6,7 @@ import paper as p
 from btc_stream import init_crypto, record
 
 T = 20000*p.DAY + 12*3600
-BTC, ETH, ZEC, SOL = p.PRODUCTS
+BTC, ETH, ZEC, SOL = p.RULES
 
 
 def seed(db, t=T):
@@ -46,7 +46,7 @@ class Paper(unittest.TestCase):
     def test_each_product_has_forward_path(self):
         p.step(self.db, T+90)
         self.assertEqual([self.row(k)['rule'] for k in p.PRODUCTS],
-                         ['sweep','retest','sweep','momentum'])
+                         ['sweep','retest','momentum'])
         for i, pair in enumerate(p.PRODUCTS):
             t = T+95+10*i
             quote(self.db,pair,t)
@@ -59,7 +59,7 @@ class Paper(unittest.TestCase):
             quote(self.db,pair,t+5,110)
             p.step(self.db,t+6)
             self.assertEqual(self.row(pair)['reason'],'target')
-        self.assertLess(p.budget(self.db,T+140)[2],D('.01'))
+        self.assertAlmostEqual(float(p.budget(self.db,T+140)[2]),25,places=5)
         self.assertEqual(p.budget(self.db,T+p.DAY)[2],100)
 
     def test_no_backdating_or_reuse(self):
@@ -75,7 +75,7 @@ class Paper(unittest.TestCase):
         p.step(self.db,T+181)
         self.assertEqual(self.row()['state'],'expired')
         p.step(self.db,T+182)
-        self.assertEqual(len(p.records(self.db,'1')),4)
+        self.assertEqual(len(p.records(self.db,'1')),len(p.PRODUCTS))
 
     def test_restart_and_actual_bid_gap(self):
         p.step(self.db,T+90)
@@ -127,7 +127,7 @@ class Paper(unittest.TestCase):
         p.step(self.db,T+480)
         self.assertTrue(all(self.row(k)['state']=='data gap' for k in p.PRODUCTS))
         p.step(self.db,T+3*p.BAR+500)
-        self.assertEqual(len(p.records(self.db,'1')),8)
+        self.assertEqual(len(p.records(self.db,'1')),2*len(p.PRODUCTS))
 
     def test_context_and_relative_strength(self):
         bars = p.history(self.db,ETH,T)

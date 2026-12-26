@@ -4,7 +4,7 @@
 
 ## Build 19 · Experimental, paper only
 
-BTC, ETH and SOL run in the original Build 18 control and separately in Build 19. TAO-USD runs only in Build 19. ZEC paused across both, except settling any existing position. Preserve the BTC morning benchmark and frozen historical universes. Equities remain paused. No broker routing.
+BTC, ETH and SOL run in the original Build 18 control and separately in Build 19. TAO-USD runs only in Build 19. ZEC-USD is active again exclusively in Build 18 with the original sweep and momentum rules. Preserve the BTC morning benchmark and frozen historical universes. Equities remain paused. No broker routing.
 
 TAO diagnostic on Coinbase Exchange via Firecrawl, November 24–December 23 2026 UTC. 2,871 of 2,880 native quarter-hour bars. Run python3 tao_study.py on the private, headerless Build 17 format file data/build17/TAO-USD.csv (SHA-256 a20a379859f00ddb813c10033515b6e46a63300efbbbc6737b0eca0f77694f4f). The initial bounce defined by the prior close produced one event. Switching to its high after inspecting the sample makes both periods exploratory. No independent validation.
 

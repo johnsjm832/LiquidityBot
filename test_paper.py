@@ -46,7 +46,7 @@ class Paper(unittest.TestCase):
     def test_each_product_has_forward_path(self):
         p.step(self.db, T+90)
         self.assertEqual([self.row(k)['rule'] for k in p.PRODUCTS],
-                         ['sweep','retest','momentum'])
+                         ['sweep','retest','sweep','momentum'])
         for i, pair in enumerate(p.PRODUCTS):
             t = T+95+10*i
             quote(self.db,pair,t)
@@ -59,7 +59,7 @@ class Paper(unittest.TestCase):
             quote(self.db,pair,t+5,110)
             p.step(self.db,t+6)
             self.assertEqual(self.row(pair)['reason'],'target')
-        self.assertAlmostEqual(float(p.budget(self.db,T+140)[2]),25,places=5)
+        self.assertLess(p.budget(self.db,T+140)[2],D('.01'))
         self.assertEqual(p.budget(self.db,T+p.DAY)[2],100)
 
     def test_no_backdating_or_reuse(self):

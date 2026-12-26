@@ -170,7 +170,7 @@ def advance(db, row, now, book='paper18'):
 def step(db, now=None, book='paper18'):
     if book not in BOOKS:
         raise ValueError('unknown book')
-    products = LIVE if book=='paper19' else PRODUCTS
+    products = tuple(flex.RULES) if book=='paper19' else PRODUCTS
     with db:
         db.execute('BEGIN IMMEDIATE')
         live = now is None

@@ -22,7 +22,7 @@
 <h2>Crypto paper trading</h2>
 <label>Portfolio<select id="psBuild">
 <option value="19">Build 19 · Adaptive · BTC / ETH / SOL / TAO</option>
-<option value="18">Build 18 · Control · ZEC history</option>
+<option value="18">Build 18 · Control · BTC / ETH / ZEC / SOL</option>
 </select></label><p id="psStatus" role="status">Checking simulation…</p>
 <div class="stats">
  <div>Open positions<b id="psCount">—</b></div>
@@ -112,8 +112,8 @@
   $('Status').textContent=(stale?'Worker delayed':'Monitoring 24/7')+' · Decision window '+utc(d.bar)+' UTC · BTC '+(d.latest['BTC-USD']?.regime||'pending')
   const flex=d.build==='paper19',focus=d.latest[pair]
   $('Limits').textContent=flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
-  $('Context').textContent=(!flex&&pair==='ZEC-USD')?'ZEC paused · Historical trades only':
-    [pair,focus?.state||(p==='ZEC-USD'?'Paused':'Awaiting candles'),focus?.regime,focus?.volatility,focus?.rule,
+  $('Context').textContent=
+    [pair,focus?.state||'Awaiting candles',focus?.regime,focus?.volatility,focus?.rule,
      focus?.score!=null?'Score '+focus.score+' · '+focus.prior_n+' comparable trades · '+focus.adjustment+' points':'',
      focus?.minutes?focus.minutes+'/90 observed minutes':''].filter(Boolean).join(' · ')
   $('Count').textContent=d.positions.length+' / 2';$('Room').textContent=money(d.exposure)
@@ -122,7 +122,7 @@
   $('Pairs').replaceChildren(...d.pairs.map(p=>{
    const b=document.createElement('button'),s=d.latest[p],open=d.positions.find(v=>v.pair===p)
    b.setAttribute('aria-pressed',p===pair);b.textContent=p
-   for(const line of [open?'Open · '+open.rule:s?.state||(p==='ZEC-USD'?'Paused':'Awaiting candles'),open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||'15 min')]){
+   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||'15 min')]){
     const span=document.createElement('span');span.textContent=line;b.append(span)
    }
    b.onclick=()=>{pair=p;selected='auto';refresh()};return b

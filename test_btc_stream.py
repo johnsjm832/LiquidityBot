@@ -64,7 +64,7 @@ class StreamTests(unittest.TestCase):
                 record(db,product,tick)
                 record(db,product,tick)
                 self.assertTrue(t.snapshot(now)['live'])
-            self.assertEqual(db.execute('SELECT count(*) FROM crypto_quotes').fetchone()[0],4)
+            self.assertEqual(db.execute('SELECT count(*) FROM crypto_quotes').fetchone()[0],5)
 
     def test_candles_are_bounded_and_missing_minutes_stay_missing(self):
         from btc_stream import init_crypto

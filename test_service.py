@@ -57,7 +57,7 @@ class JournalTest(unittest.TestCase):
                             self.assertEqual(snap['pair'],'SOL-USD')
                             self.assertEqual(len(snap['pairs']),4)
                             self.assertEqual(call('/markets',False)[0],401)
-                            self.assertEqual(len(json.loads(call('/markets')[1])),4)
+                            self.assertEqual(len(json.loads(call('/markets')[1])),5)
                             self.assertEqual(call('/btc',False)[0],401)
                             self.assertFalse(json.loads(call('/btc')[1])['live'])
                             self.assertEqual(call('/readyz',False)[0],401)

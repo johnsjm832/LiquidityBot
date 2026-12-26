@@ -1,4 +1,4 @@
-"""Builds 18 and 19. Long-only forward simulation from received Coinbase data. No orders."""
+"""Builds 18–20. Long-only forward simulation from received Coinbase data. No orders."""
 import json
 import sqlite3
 import time
@@ -6,6 +6,8 @@ from decimal import Decimal as D
 from urllib.parse import parse_qs
 
 import flex
+import live_bars
+import timing
 from btc_stream import PRODUCTS as LIVE
 from crypto_screen import BAR, DAY, Candle, signals
 from engine import Policy, Signal, allocate
@@ -13,9 +15,10 @@ from engine import Policy, Signal, allocate
 RULES = {'BTC-USD': ('sweep', 'retest'), 'ETH-USD': ('retest',),
          'ZEC-USD': ('sweep', 'momentum'), 'SOL-USD': ('momentum',)}
 PRODUCTS = tuple(p for p in RULES if p in LIVE)
-BOOKS = ('paper18','paper19')
+BOOKS = ('paper18','paper19','paper20')
 POLICY = Policy(btc_bps=D(10))
-GRACE = 480
+GRACE = 5
+ENTRY_LIMIT = 15
 TTL = 60
 HOLD = 3600
 
@@ -124,31 +127,35 @@ def enter(db, row, quote, now, book='paper18'):
         row['state'] = error or 'spread exceeds stop'
         return
     row.update({k:float(v) for k,v in order.items()})
-    row.update(state='open', at=stamp, exchange=exchange, entry_bid=bid,
+    row.update(state='open', at=stamp, entry_exchange=exchange, exchange=exchange, entry_bid=bid,
                last=stamp, bid=bid, gap=False)
 
 
 def advance(db, row, now, book='paper18'):
     start = row.get('last', row['seen'])
-    # Each quote is the first received ticker in a five-second bucket.
-    quotes = db.execute('''SELECT received,exchange,bid,ask FROM crypto_quotes
+    # Hot buffer includes intra-bucket crosses. Older recovery uses sampled quotes.
+    quotes = db.execute("""SELECT received,exchange,bid,ask FROM fast_quotes
+        WHERE received>? AND received<=? AND product=? AND received-exchange BETWEEN 0 AND 5
+        UNION SELECT received,exchange,bid,ask FROM crypto_quotes
         WHERE bucket>=? AND bucket<=? AND product=? AND received>? AND received<=?
-        AND received-exchange BETWEEN 0 AND 5 ORDER BY bucket''',
-        (int(start)//5*5, int(now), row['pair'], start, now))
+        AND received-exchange BETWEEN 0 AND 5 ORDER BY received""",
+        (start,now,row['pair'],int(start)//5*5,int(now),row['pair'],start,now))
     if row['state'] == 'waiting':
-        if now-row['seen'] > TTL:
+        if now-row['bar']>ENTRY_LIMIT or row['seen']-row['bar']>=GRACE:
             row['state'] = 'expired'
         else:
-            quote = next((q for q in quotes if q[1] > row['seen'] and now-q[1] <= 10), None)
+            quote = next((q for q in quotes if q[1] > row['seen'] and now-q[1] <= 5), None)
             if not quote:
                 return
             enter(db, row, quote, now, book)
     if row['state'] == 'open':
-        for stamp, exchange, bid, _ in quotes:
+        for stamp, exchange, bid, ask in quotes:
             if exchange <= row['exchange']:
                 continue
             row.update(gap=row['gap'] or stamp-row['last'] > TTL,
                        bid=bid, last=stamp, exchange=exchange)
+            if row.get('version')==timing.VERSION:
+                timing.protect(row,stamp,bid,book)
             if book=='paper19' and bid>=row['entry']+row['distance']:
                 trail = bid-row['distance']
                 if trail>row['stop']:
@@ -159,7 +166,9 @@ def advance(db, row, now, book='paper18'):
                       else 'timeout' if stamp-row['at'] >= row.get('hold', HOLD) else None)
             if reason:
                 costs = (bid+row['entry'])*row['rate']*row['units']
-                row.update(state='closed', out=stamp, exit=bid, reason=reason,
+                row.update(state='closed', out=stamp, exit_exchange=exchange, exit=bid, exit_ask=ask, reason=reason,
+                           spread_cost=(row['entry']-row['entry_bid']+ask-bid)*row['units']/2,
+                           double_fee_net=(bid-row['entry'])*row['units']-2*costs,
                            costs=costs, net=(bid-row['entry'])*row['units']-costs)
                 break
         if start == row['last']:
@@ -170,13 +179,14 @@ def advance(db, row, now, book='paper18'):
 def step(db, now=None, book='paper18'):
     if book not in BOOKS:
         raise ValueError('unknown book')
-    products = tuple(flex.RULES) if book=='paper19' else PRODUCTS
+    products = timing.COMMON if book=='paper20' else tuple(flex.RULES) if book=='paper19' else PRODUCTS
     with db:
         db.execute('BEGIN IMMEDIATE')
         live = now is None
         if live:
             now = time.time()
-        bar = int(now//BAR)*BAR
+        interval = 60 if book=='paper20' else BAR
+        bar = int(now//interval)*interval
         # Settle before sizing. Prioritize earlier decisions, then pair name.
         for row in records(db, "state='open'", book=book):
             advance(db, row, now, book)
@@ -198,6 +208,10 @@ def step(db, now=None, book='paper18'):
             frames = flex.frames(db,pair,bar) if book=='paper19' else None
             if book=='paper19':
                 bars = frames[0] if frames else []
+                if pair==flex.TAO and db.execute(
+                    "SELECT 1 FROM minute_audit WHERE product=? AND stamp>=? AND stamp<? AND status='gap'",
+                    (pair,bar-5400,bar)).fetchone():
+                    bars = []
             else:
                 bars = btc if pair == 'BTC-USD' else history(db, pair, bar)
             if now-bar >= GRACE:
@@ -205,7 +219,11 @@ def step(db, now=None, book='paper18'):
             elif not bars or not btc:
                 continue
             else:
-                if book=='paper19':
+                if book=='paper20':
+                    trend,_ = context(btc)
+                    row = dict(pair=pair,bar=bar,seen=now,regime=context(bars)[0],btc=trend,
+                               **timing.candidate(db,pair,bar,trend))
+                elif book=='paper19':
                     regime, change = context(bars)
                     trend, benchmark = context(btc)
                     row = dict(pair=pair,bar=bar,seen=now,regime=regime,btc=trend,
@@ -220,6 +238,16 @@ def step(db, now=None, book='paper18'):
                     row = decide(pair, bars, btc, bar, now)
                 if live:
                     row['seen'] = time.time()
+                if row['seen']-bar>=GRACE:
+                    row = dict(pair=pair,bar=bar,seen=row['seen'],state='missed window')
+            if 'regime' in row:
+                audit = db.execute('SELECT status,exchange,received FROM minute_audit WHERE stamp=? AND product=?',
+                                   (bar-60,pair)).fetchone()
+                if audit:
+                    row.update(source=audit[0],close_exchange=audit[1],close_received=audit[2])
+                else:
+                    row['source'] = 'archive'
+            row['version'] = timing.VERSION
             save(db, row, book)
             changed = True
         return changed
@@ -234,15 +262,21 @@ def run(path, beat):
             for book in BOOKS:
                 changed = step(db,book=book)
                 if changed or now-logged>=300:
-                    latest = records(db,'bar=?',(int(now//BAR)*BAR,),book)
+                    interval = 60 if book=='paper20' else BAR
+                    latest = records(db,'bar=?',(int(time.time()//interval)*interval,),book)
                     print(book,'context',','.join(r['pair'] for r in latest if 'regime' in r),
-                          'decisions',len(latest),'open',len(budget(db,now,book)[0]),flush=True)
+                          'decisions',len(latest),'open',len(budget(db,now,book)[0]),
+                          'sources',[r.get('source') for r in latest], 'delay_ms',[round((r['seen']-r['bar'])*1000) for r in latest if 'regime' in r],
+                          flush=True)
             beat['at'] = now
             if now-logged>=300:
+                with db:
+                    db.execute("DELETE FROM paper20 WHERE bar<? AND state NOT IN ('closed','open')",(now-7*DAY,))
                 logged = now
         except Exception as exc:
             print('Paper retry',book, type(exc).__name__, flush=True)
-        time.sleep(3)
+        live_bars.wake.wait(.4)
+        live_bars.wake.clear()
 
 
 def report(db, query, now, beat):
@@ -251,10 +285,11 @@ def report(db, query, now, beat):
     book = 'paper'+params.get('build',['18'])[0]
     if book not in BOOKS:
         raise ValueError('unknown book')
-    rules = RULES if book=='paper18' else flex.RULES
+    rules = timing.RULES if book=='paper20' else RULES if book=='paper18' else flex.RULES
     if pair not in rules:
         raise ValueError('pair')
-    bar = int(now//BAR)*BAR
+    interval = 60 if book=='paper20' else BAR
+    bar = int(now//interval)*interval
     db.execute('BEGIN')
     latest = {r['pair']:r for r in records(db, 'bar=?', (bar,),book)}
     _, room, left = budget(db, now, book)
@@ -271,7 +306,7 @@ def report(db, query, now, beat):
     end = min(int(now), int(chosen.get('out', now))+900) if chosen else int(now)
     candles = db.execute('''SELECT stamp,o,h,l,c FROM crypto_minutes WHERE product=?
         AND stamp>=? AND stamp<? ORDER BY stamp LIMIT 180''', (pair, start, end)).fetchall()
-    return dict(now=now, bar=bar, beat=beat, pairs=list(rules),build=book, latest=latest,
+    return dict(timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, beat=beat, pairs=list(rules),build=book, latest=latest,
                 exposure=float(POLICY.capital*POLICY.portfolio-room), remaining=max(0,float(left)),
                 positions=[r for r in rows if r['state']=='open'], stats=stats,
                 trades=trades, candles=candles, start=start, end=end, pair=pair)

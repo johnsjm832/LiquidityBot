@@ -32,43 +32,43 @@ class Adaptive(unittest.TestCase):
     def test_tao_signal_and_independent_budgets(self):
         self.assertIn(ZEC,PRODUCTS)
         self.assertIn(TAO,PRODUCTS)
-        p.step(self.db,T+90)
-        p.step(self.db,T+90,BOOK)
+        p.step(self.db,T+1)
+        p.step(self.db,T+1,BOOK)
         self.assertEqual(self.row()['state'],'waiting')
         self.assertEqual(self.row()['rule'],'reclaim')
         self.assertEqual(self.row()['adjustment'],0)
-        quote(self.db,TAO,T+95,98)
-        p.step(self.db,T+96,BOOK)
+        quote(self.db,TAO,T+6,98)
+        p.step(self.db,T+7,BOOK)
         self.assertEqual(self.row()['state'],'open')
-        self.assertEqual(p.budget(self.db,T+96)[2],100)
-        self.assertLess(p.budget(self.db,T+96,BOOK)[2],100)
-        quote(self.db,TAO,T+100,100.7)
-        p.step(self.db,T+101,BOOK)
+        self.assertEqual(p.budget(self.db,T+7)[2],100)
+        self.assertLess(p.budget(self.db,T+7,BOOK)[2],100)
+        quote(self.db,TAO,T+11,100.7)
+        p.step(self.db,T+12,BOOK)
         self.assertGreater(self.row()['stop'],self.row()['entry'])
-        quote(self.db,TAO,T+105,98)
-        p.step(self.db,T+106,BOOK)
+        quote(self.db,TAO,T+16,98)
+        p.step(self.db,T+17,BOOK)
         self.assertEqual(self.row()['reason'],'trail')
         self.assertEqual(len(p.records(self.db,'1',book=BOOK)),4)
 
     def test_zec_control_only(self):
-        p.step(self.db,T+90)
-        p.step(self.db,T+90,BOOK)
+        p.step(self.db,T+1)
+        p.step(self.db,T+1,BOOK)
         self.assertFalse(p.records(self.db,'pair=?',(ZEC,),BOOK))
-        quote(self.db,ZEC,T+95)
-        p.step(self.db,T+96)
+        quote(self.db,ZEC,T+6)
+        p.step(self.db,T+7)
         row=p.records(self.db,'pair=?',(ZEC,))[0]
         self.assertEqual((row['state'],row['rule']),('open','sweep'))
         self.assertAlmostEqual(row['target']-row['entry'],2*row['distance'])
-        quote(self.db,ZEC,T+105,100+row['distance']*1.5)
-        p.step(self.db,T+106)
+        quote(self.db,ZEC,T+16,100+row['distance']*1.5)
+        p.step(self.db,T+17)
         self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['stop'],row['stop'])
-        quote(self.db,ZEC,T+3695)
-        p.step(self.db,T+3696)
+        quote(self.db,ZEC,T+3606)
+        p.step(self.db,T+3607)
         self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['reason'],'timeout')
 
     def test_zec_momentum(self):
         bars=p.history(self.db,'SOL-USD',T)
-        row=p.decide(ZEC,bars,p.history(self.db,BTC,T),T,T+90)
+        row=p.decide(ZEC,bars,p.history(self.db,BTC,T),T,T+1)
         self.assertEqual((row['state'],row['rule']),('waiting','momentum'))
 
     def test_coverage_and_no_future_bars(self):
@@ -88,7 +88,7 @@ class Adaptive(unittest.TestCase):
 
     def test_build_selection(self):
         with self.assertRaises(ValueError):
-            p.report(self.db,'build=20',T,T)
+            p.report(self.db,'build=21',T,T)
         r=p.report(self.db,'build=19&pair=TAO-USD',T,T)
         self.assertEqual(r['pairs'],[pair for pair in PRODUCTS if pair!=ZEC])
 
@@ -112,7 +112,7 @@ class Adaptive(unittest.TestCase):
                 p.save(self.db,dict(bar=T-900*(i+1), pair=TAO, state='closed', rule='reclaim',
                                     regime='range', volatility='expanding', out=T+10 if i==0 else T-i*900,
                                     gap=i==1, net=-10, planned=10),BOOK)
-        p.step(self.db,T+90,BOOK)
+        p.step(self.db,T+1,BOOK)
         row=p.records(self.db,'bar=? AND pair=?',(T,TAO),BOOK)[0]
         self.assertEqual(row['prior_n'],20)
         self.assertEqual(row['adjustment'],-5)

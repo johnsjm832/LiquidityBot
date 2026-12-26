@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import correlation, fmean, median, pstdev
 from typing import NamedTuple
 
-from btc_stream import PRODUCTS
+PRODUCTS = ('BTC-USD','ETH-USD','ZEC-USD','SOL-USD')  # Frozen Build 17
 
 BAR, DAY = 900, 86400
 START = int(datetime(2026, 11, 24, tzinfo=timezone.utc).timestamp())

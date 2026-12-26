@@ -89,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
                                 rows[key].setdefault('notes',[]).append([stamp,body])
             except (sqlite3.Error, ValueError):
                 return self.reply(503,b'{"ready":false,"problems":["Journal unavailable"]}')
+            counts = {k:v for k,v in counts.items() if k in PRODUCTS}
             status = self.server.status.copy()
             check = readiness(status,rows,self.server.heartbeat['at'],datetime.now(NY))
             for product,ticker in self.server.tickers.items():

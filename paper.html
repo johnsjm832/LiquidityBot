@@ -18,9 +18,12 @@
 @media(max-width:560px){#paper .pairgrid{grid-template-columns:repeat(2,1fr)}#paper .stats{gap:.8rem}#paper .panel{padding:.45rem}}
 </style>
 <section id="paper" aria-label="Forward paper simulation">
-<small>BUILD 18 / SIMULATION ONLY</small>
+<small>FORWARD RESEARCH / SIMULATION ONLY</small>
 <h2>Crypto paper trading</h2>
-<p id="psStatus" role="status">Checking simulation…</p>
+<label>Portfolio<select id="psBuild">
+<option value="19">Build 19 · Adaptive · BTC / ETH / SOL / TAO</option>
+<option value="18">Build 18 · Control · ZEC history</option>
+</select></label><p id="psStatus" role="status">Checking simulation…</p>
 <div class="stats">
  <div>Open positions<b id="psCount">—</b></div>
  <div>Exposure / $5,000<b id="psRoom">—</b></div>
@@ -28,6 +31,7 @@
  <div>Realized net · all time<b id="psNet">—</b></div>
 </div>
 <div class="pairgrid" id="psPairs"></div>
+<p id="psContext"></p>
 <div class="panel">
  <time id="psChartTitle"></time>
  <select id="psTrade" aria-label="Simulated trade or recent candles"></select>
@@ -35,7 +39,7 @@
  <canvas id="psChart" role="img" aria-label="One-minute price candles with simulated fills"></canvas>
  <p id="psHover"></p><p id="psInfo"></p>
 </div>
-<p>Long only · $10,000 reference capital · $25 planned risk per trade · $100 daily budget · 2× target · 60-minute time limit</p>
+<p>Long only · $10,000 reference capital · $25 planned risk per trade · $100 daily budget · <span id="psLimits"></span></p>
 <p>Simulated fills use sampled asks and bids plus 0.10% per side. Missing quotes can delay exits. Times on this chart are UTC.</p>
 <details open><summary>Strategy journal</summary>
 <div class="scroll"><table><thead><tr><th>Market</th><th>Setup</th><th>Closed</th><th>Wins</th><th>Gaps</th><th>Net USD</th></tr></thead><tbody id="psStats"></tbody></table></div>
@@ -57,7 +61,7 @@
   chart.width=w*2;chart.height=580;ctx.scale(2,2)
   $('ChartTitle').textContent=pair+' · 1 min · '+utc(data.start)+' UTC'
   $('Legend').replaceChildren();$('Hover').textContent='';chart.onpointermove=null
-  $('Info').textContent=r?[r.rule,'Signal '+utc(r.bar),'Observed '+utc(r.seen),'Entry '+utc(r.at),
+  $('Info').textContent=r?[r.rule,r.score!=null?'Score '+r.score+' · '+r.volatility+' · '+r.hold/60+' min':'','Signal '+utc(r.bar),'Observed '+utc(r.seen),'Entry '+utc(r.at),
    r.out?'Exit '+utc(r.out)+' · '+r.reason+' · '+money(r.net)+' net':'Open · Last bid '+fmt(r.bid)+' at '+utc(r.last),
    r.units+' units',money(r.planned)+' planned risk',r.gap||(!r.out&&data.now-r.last>60)?'Quote gap':''].filter(Boolean).join(' · '):
    'Recent candles · No simulated trade selected. Blank intervals indicate missing or pending candles.'
@@ -66,7 +70,7 @@
   for(const [name,v,color] of levels){const s=document.createElement('span');s.style.color=color;s.textContent=name+' '+fmt(v);$('Legend').append(s)}
   ctx.fillStyle='#9db4c6';ctx.font='11px system-ui'
   if(!a.length&&!r){ctx.fillText('Waiting for closed candles',12,40);return}
-  const vals=[...a.flatMap(b=>[b[2],b[3]]),...levels.map(l=>l[1])]
+  const vals=[...a.flatMap(b=>[b[2],b[3]]),...levels.map(l=>l[1]),...(r?.trail?[r.initial_stop]:[])]
   const hi=Math.max(...vals),lo=Math.min(...vals),span=hi-lo||1
   const start=data.start,end=Math.max(data.end,start+60), width=w-72
   const x=t=>5+width*(t-start)/(end-start), y=v=>18+230*(hi-v)/span
@@ -85,7 +89,12 @@
   for(const [name,v,color] of levels){
    ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.setLineDash([4,3])
    const guide=name==='Stop'||name==='Target'
-   ctx.moveTo(guide?5:x(r.at),y(v));ctx.lineTo(guide?width+5:x(r.out||end),y(v));ctx.stroke();ctx.setLineDash([])
+   if(name==='Stop'&&r.trail){
+    let prev=r.initial_stop;ctx.moveTo(x(r.at),y(prev))
+    for(const [stamp,stop] of r.trail){ctx.lineTo(x(stamp),y(prev));ctx.lineTo(x(stamp),y(stop));prev=stop}
+    ctx.lineTo(x(r.out||end),y(prev))
+   }else{ctx.moveTo(guide?5:x(r.at),y(v));ctx.lineTo(guide?width+5:x(r.out||end),y(v))}
+   ctx.stroke();ctx.setLineDash([])
    if(guide)ctx.fillText(name,7,y(v)-5)
    if(name==='Entry'||name==='Exit'){
     const px=x(name==='Entry'?r.at:r.out);ctx.beginPath();ctx.arc(px,y(v),5,0,7);ctx.fill()
@@ -101,13 +110,19 @@
   const stale=!d.beat||d.now-d.beat>30
   $('Status').className=stale?'warn':''
   $('Status').textContent=(stale?'Worker delayed':'Monitoring 24/7')+' · Decision window '+utc(d.bar)+' UTC · BTC '+(d.latest['BTC-USD']?.regime||'pending')
+  const flex=d.build==='paper19',focus=d.latest[pair]
+  $('Limits').textContent=flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
+  $('Context').textContent=(!flex&&pair==='ZEC-USD')?'ZEC paused · Historical trades only':
+    [pair,focus?.state||(p==='ZEC-USD'?'Paused':'Awaiting candles'),focus?.regime,focus?.volatility,focus?.rule,
+     focus?.score!=null?'Score '+focus.score+' · '+focus.prior_n+' comparable trades · '+focus.adjustment+' points':'',
+     focus?.minutes?focus.minutes+'/90 observed minutes':''].filter(Boolean).join(' · ')
   $('Count').textContent=d.positions.length+' / 2';$('Room').textContent=money(d.exposure)
   $('Risk').textContent=money(d.remaining);const total=d.stats.reduce((s,r)=>s+r.net,0)
   $('Net').textContent=money(total);$('Net').style.color=tint(total)
   $('Pairs').replaceChildren(...d.pairs.map(p=>{
    const b=document.createElement('button'),s=d.latest[p],open=d.positions.find(v=>v.pair===p)
    b.setAttribute('aria-pressed',p===pair);b.textContent=p
-   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||'15 min')]){
+   for(const line of [open?'Open · '+open.rule:s?.state||(p==='ZEC-USD'?'Paused':'Awaiting candles'),open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||'15 min')]){
     const span=document.createElement('span');span.textContent=line;b.append(span)
    }
    b.onclick=()=>{pair=p;selected='auto';refresh()};return b
@@ -125,11 +140,12 @@
  async function refresh(){
   const id=++pending
   try{
-   const res=await fetch('/paper?'+new URLSearchParams({pair,bar:selected}),{signal:AbortSignal.timeout(8000)})
+   const res=await fetch('/paper?'+new URLSearchParams({pair,bar:selected,build:$('Build').value}),{signal:AbortSignal.timeout(8000)})
    if(!res.ok)throw Error()
    const d=await res.json();if(id===pending)render(d)
   }catch{if(id===pending){$('Status').className='warn';$('Status').textContent='Simulation unavailable · Last view may be stale'}}
  }
+ $('Build').onchange=()=>{pair='BTC-USD';selected='auto';data=null;refresh()}
  menu.onchange=()=>{selected=menu.value;refresh()}
  window.addEventListener('resize',paint);refresh();setInterval(()=>{if(!document.hidden)refresh()},10000)
 })()

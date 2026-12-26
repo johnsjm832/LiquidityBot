@@ -9,7 +9,7 @@ from threading import Lock
 
 
 URL = 'wss://ws-feed.exchange.coinbase.com'
-PRODUCTS = ('BTC-USD','ETH-USD','ZEC-USD','SOL-USD')
+PRODUCTS = ('BTC-USD','ETH-USD','SOL-USD','TAO-USD')
 SUBSCRIBE = json.dumps(dict(type='subscribe', product_ids=PRODUCTS,
                             channels=['ticker','heartbeat']))
 MAX_AGE = 15
@@ -88,7 +88,14 @@ def stream(path, tickers):
             with closing(sqlite3.connect(path)) as db:
                 init_crypto(db)
                 with connect(URL,open_timeout=10,close_timeout=3) as ws:
-                    ws.send(SUBSCRIBE)
+                    # Keep exit quotes only while a legacy ZEC position remains.
+                    legacy = Ticker('ZEC-USD')
+                    def draining():
+                        return (db.execute("SELECT 1 FROM sqlite_master WHERE name='paper18'").fetchone()
+                                and db.execute("SELECT 1 FROM paper18 WHERE pair='ZEC-USD' AND state='open'").fetchone())
+                    drain = bool(draining())
+                    ws.send(json.dumps(dict(type='subscribe', product_ids=[*PRODUCTS,'ZEC-USD'],
+                                            channels=['ticker','heartbeat'])) if drain else SUBSCRIBE)
                     started = last_good = time.monotonic()
                     beats = dict.fromkeys(PRODUCTS,started)
                     while True:
@@ -101,9 +108,17 @@ def stream(path, tickers):
                             beats[product] = time.monotonic()
                         if time.monotonic()-min(min(beats.values()),last_good)>60:
                             raise TimeoutError('stream silent')
-                        if product not in tickers:
+                        if drain and product=='ZEC-USD':
+                            if not draining():
+                                ws.send(json.dumps(dict(type='unsubscribe',product_ids=[product],
+                                                        channels=['ticker','heartbeat'])))
+                                drain = False
+                                continue
+                            ticker = legacy
+                        elif product in tickers:
+                            ticker = tickers[product]
+                        else:
                             continue
-                        ticker = tickers[product]
                         tick = ticker.accept(msg,now)
                         if not tick:
                             continue

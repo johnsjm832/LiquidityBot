@@ -1,8 +1,20 @@
 # LiquidityBot
 
-Coinbase spot research for BTC, ETH, ZEC and SOL. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+Coinbase spot research for BTC, ETH, SOL and TAO. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
-## Build 18 · Forward paper simulation
+## Build 19 · Adaptive paper portfolio
+
+The dashboard opens on Build 19. Its selector switches to Build 18 for comparison, including historical ZEC trades. GET /paper?build=19&pair=TAO-USD is authenticated. Omitting build retains the original API. No new ZEC entries or archive requests. Exit quotes continue only while an existing ZEC trade is open. Both versions use independent simulated budgets with the same limits and fill model. Never sum their equity or measure improvement by comparing unmatched histories.
+
+Every 15 minutes, use the last minute, five-minute candle, six quarter hours and rolling hourly trend. BTC context and common markets require full coverage. TAO requires at least 12 actual traded minutes per quarter hour and all last five minutes, without filling blanks. Thin trading or an outage can still distort extrema. Compare the average range of the latest two quarters with the prior four. Over 1.3 times is expanding and under 0.7 contracting.
+
+BTC, ETH and SOL score sweeps, retests and momentum. TAO instead tests a revisit of the first four bars' low after the fifth trades at least one average range above it. The sixth must touch within a quarter range or lower, recover above support and close green, with positive five-minute confirmation. No fixed cycle length is assumed.
+
+Score starts at 30 for a pattern. Add 15 for aligned hourly trend, 15 for a green five-minute candle, 10 each for a green minute, BTC outside downtrend, outperforming BTC and matching volatility. Fades favor stable ranges, breakouts favor expansion. At least 20 gap-free prior closes in the same pair, rule, trend and volatility bucket allow up to five points either way from ten times mean net R rounded across the last 50 matches. No future outcomes or cross-version history. Select the highest score, require 70, veto altcoins when BTC trends down.
+
+Use the nearest overhead high as a liquidity proxy with 1–3 initial risk units of room. Reject less than one. With no overhead level, target 2.5 units in expanding volatility or two otherwise. Trail one original stop distance behind the best observed bid after a one-unit gain. Time limits are 30 minutes in contraction, otherwise 90 in an uptrend or 60 elsewhere. Sampled fills can miss intrabucket moves. See STATUS.md for the TAO diagnostic.
+
+## Build 18 · Original forward control (ZEC now paused)
 
 The authenticated dashboard shows the shared experimental portfolio above the independent BTC morning benchmark. Choose a pair and a recorded entry to inspect the one-minute candles, fill prices, stop, target, exit and net result. The strategy journal groups cumulative realized results by market and rule. The selector shows up to 100 recent trades per market. The SQLite paper18 table keeps all decisions by UTC bar end and pair. Each decision progresses to at most one position. No broker credentials, submissions or automatic promotion.
 

@@ -30,7 +30,7 @@ class Adaptive(unittest.TestCase):
         return p.records(self.db,'pair=?',(TAO,),BOOK)[0]
 
     def test_tao_signal_and_independent_budgets(self):
-        self.assertNotIn(ZEC,PRODUCTS)
+        self.assertIn(ZEC,PRODUCTS)
         self.assertIn(TAO,PRODUCTS)
         p.step(self.db,T+90)
         p.step(self.db,T+90,BOOK)
@@ -50,19 +50,26 @@ class Adaptive(unittest.TestCase):
         self.assertEqual(self.row()['reason'],'trail')
         self.assertEqual(len(p.records(self.db,'1',book=BOOK)),4)
 
-    def test_pause_and_drain(self):
-        with self.db:
-            p.save(self.db,dict(bar=T-900,pair=ZEC,state='waiting',seen=T-4))
-        p.step(self.db,T+1)
-        self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['state'],'paused')
-        old=dict(bar=T-900,pair=ZEC,state='waiting',seen=T-4,distance=1)
-        with self.db:
-            p.enter(self.db,old,(T,T-.1,100,100.02),T)
-            p.save(self.db,old)
-        quote(self.db,ZEC,T+5,98)
-        p.step(self.db,T+6)
-        self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['reason'],'stop')
-        self.assertEqual(len(p.records(self.db,'pair=?',(ZEC,))),1)
+    def test_zec_control_only(self):
+        p.step(self.db,T+90)
+        p.step(self.db,T+90,BOOK)
+        self.assertFalse(p.records(self.db,'pair=?',(ZEC,),BOOK))
+        quote(self.db,ZEC,T+95)
+        p.step(self.db,T+96)
+        row=p.records(self.db,'pair=?',(ZEC,))[0]
+        self.assertEqual((row['state'],row['rule']),('open','sweep'))
+        self.assertAlmostEqual(row['target']-row['entry'],2*row['distance'])
+        quote(self.db,ZEC,T+105,100+row['distance']*1.5)
+        p.step(self.db,T+106)
+        self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['stop'],row['stop'])
+        quote(self.db,ZEC,T+3695)
+        p.step(self.db,T+3696)
+        self.assertEqual(p.records(self.db,'pair=?',(ZEC,))[0]['reason'],'timeout')
+
+    def test_zec_momentum(self):
+        bars=p.history(self.db,'SOL-USD',T)
+        row=p.decide(ZEC,bars,p.history(self.db,BTC,T),T,T+90)
+        self.assertEqual((row['state'],row['rule']),('waiting','momentum'))
 
     def test_coverage_and_no_future_bars(self):
         self.db.execute("DELETE FROM crypto_minutes WHERE product=? AND stamp<?",(TAO,T-87*60))
@@ -83,7 +90,7 @@ class Adaptive(unittest.TestCase):
         with self.assertRaises(ValueError):
             p.report(self.db,'build=20',T,T)
         r=p.report(self.db,'build=19&pair=TAO-USD',T,T)
-        self.assertEqual(r['pairs'],list(PRODUCTS))
+        self.assertEqual(r['pairs'],[pair for pair in PRODUCTS if pair!=ZEC])
 
     def test_exit_horizons_and_limited_upside(self):
         f = flex.frames(self.db,TAO,T)

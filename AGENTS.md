@@ -1,6 +1,6 @@
 # Working agreement
 
-Read STATUS.md first. Active Coinbase research covers BTC, ETH, SOL and TAO. Keep older QQQ, SPY, BTC and isolated SPCX studies unchanged for regression. Load only relevant files.
+Read STATUS.md first. Active Coinbase research covers BTC, ETH, SOL, TAO and ZEC. Keep older QQQ, SPY, BTC and isolated SPCX studies unchanged for regression. Load only relevant files.
 
 | Task | Entry point |
 | --- | --- |

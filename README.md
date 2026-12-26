@@ -1,10 +1,10 @@
 # LiquidityBot
 
-Coinbase spot research for BTC, ETH, SOL and TAO. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
+Coinbase spot research for BTC, ETH, SOL, TAO and ZEC. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
 ## Build 19 · Adaptive paper portfolio
 
-The dashboard opens on Build 19. Its selector switches to Build 18 for comparison, including historical ZEC trades. GET /paper?build=19&pair=TAO-USD is authenticated. Omitting build retains the original API. No new ZEC entries or archive requests. Exit quotes continue only while an existing ZEC trade is open. Both versions use independent simulated budgets with the same limits and fill model. Never sum their equity or measure improvement by comparing unmatched histories.
+The dashboard opens on Build 19. Its selector switches to Build 18 for comparison, including active ZEC paper trading. GET /paper?build=19&pair=TAO-USD is authenticated. Omitting build retains the original API. ZEC runs only in Build 18 and TAO only in Build 19. Both versions use independent simulated budgets with the same limits and fill model. Never sum their equity or measure improvement by comparing unmatched histories.
 
 Every 15 minutes, use the last minute, five-minute candle, six quarter hours and rolling hourly trend. BTC context and common markets require full coverage. TAO requires at least 12 actual traded minutes per quarter hour and all last five minutes, without filling blanks. Thin trading or an outage can still distort extrema. Compare the average range of the latest two quarters with the prior four. Over 1.3 times is expanding and under 0.7 contracting.
 
@@ -14,7 +14,7 @@ Score starts at 30 for a pattern. Add 15 for aligned hourly trend, 15 for a gree
 
 Use the nearest overhead high as a liquidity proxy with 1–3 initial risk units of room. Reject less than one. With no overhead level, target 2.5 units in expanding volatility or two otherwise. Trail one original stop distance behind the best observed bid after a one-unit gain. Time limits are 30 minutes in contraction, otherwise 90 in an uptrend or 60 elsewhere. Sampled fills can miss intrabucket moves. See STATUS.md for the TAO diagnostic.
 
-## Build 18 · Original forward control (ZEC now paused)
+## Build 18 · Original forward control
 
 The authenticated dashboard shows the shared experimental portfolio above the independent BTC morning benchmark. Choose a pair and a recorded entry to inspect the one-minute candles, fill prices, stop, target, exit and net result. The strategy journal groups cumulative realized results by market and rule. The selector shows up to 100 recent trades per market. The SQLite paper18 table keeps all decisions by UTC bar end and pair. Each decision progresses to at most one position. No broker credentials, submissions or automatic promotion.
 
@@ -27,7 +27,7 @@ The authenticated dashboard shows the shared experimental portfolio above the in
 ## Railway observation service
 Install requirements.txt for the service and stream tests. Use one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). Coinbase uses public market data. No account or broker orders. The Docker build includes smoke tests.
 
-- Authenticated /markets returns all four USD tickers. /btc remains a BTC-only compatibility route. Quotes older than 15 seconds are hidden. crypto_quotes samples the first valid update per product per five-second receipt bucket, retained seven days. Trade-associated quotes are not order book depth.
+- Authenticated /markets returns all five USD tickers. /btc remains a BTC-only compatibility route. Quotes older than 15 seconds are hidden. crypto_quotes samples the first valid update per product per five-second receipt bucket, retained seven days. Trade-associated quotes are not order book depth.
 - crypto_minutes stores official one-minute USD candles. Overlapping four-hour windows refresh about every five minutes. A persistent cursor requests up to 30 days on initial backfill. Keep 90 days rolling. Requests do not fill absent candles with synthetic prices. Check timestamp continuity before any test. Outages beyond four hours may require separate recovery.
 - /healthz checks process and collector heartbeat. Authenticated /readyz also checks quote and archive freshness for each product and the BTC benchmark. A quiet market may report a stale quote. The dashboard shows rolling candle counts.
 - The dashboard distinguishes forward observations from replay and the independent Build 15 historical table. See STATUS.md for timing and portfolio rules. SPCX never enters a position.

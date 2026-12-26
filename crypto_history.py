@@ -1,5 +1,6 @@
 """Rolling Coinbase minute archive. Overlap recent requests, never invent skipped minutes."""
 import json
+import live_bars
 import math
 import sqlite3
 import time
@@ -38,6 +39,8 @@ def ingest(db,product,start,end,*,historical=False):
         raise ValueError('empty candle response')
     with db:
         db.executemany('INSERT OR IGNORE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',rows)
+        if not historical:
+            live_bars.reconcile(db,rows)
         if historical:
             db.execute('INSERT OR REPLACE INTO backfill VALUES(?,?)',(product,start))
     return len(rows)
@@ -65,13 +68,15 @@ def archive(path):
     cleaned = 0
     while True:
         now = int(time.time())
-        end = (now-60)//60*60
+        end = (now-3)//60*60
         for product in PRODUCTS:
             try:
                 if now-recent.get(product,0)>=300:
                     count = ingest(db,product,end-CHUNK,end)
                     recent[product] = now
                     print('Coinbase',product,'closed minutes',count,'of 240',flush=True)
+                else:
+                    ingest(db,product,end-3*60,end)
                 time.sleep(1)
                 backfill(db,product,end)
             except Exception as exc:
@@ -80,6 +85,7 @@ def archive(path):
         if now-cleaned>=3600:
             with db:
                 db.execute('DELETE FROM crypto_quotes WHERE bucket<?',(now-7*DAY,))
+                db.execute('DELETE FROM minute_audit WHERE stamp<?',(now-7*DAY,))
                 db.execute('DELETE FROM crypto_minutes WHERE stamp<?',(now-90*DAY,))
             cleaned = now
-        time.sleep(52)
+        time.sleep(max(1, end+63-time.time()))

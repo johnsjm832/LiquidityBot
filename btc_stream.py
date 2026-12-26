@@ -1,5 +1,6 @@
 """Public Coinbase Exchange ticker. Isolated from candle decisions and broker access."""
 import json
+import live_bars
 import math
 import sqlite3
 import time
@@ -11,7 +12,7 @@ from threading import Lock
 URL = 'wss://ws-feed.exchange.coinbase.com'
 PRODUCTS = ('BTC-USD','ETH-USD','SOL-USD','TAO-USD','ZEC-USD')
 SUBSCRIBE = json.dumps(dict(type='subscribe', product_ids=PRODUCTS,
-                            channels=['ticker','heartbeat']))
+                            channels=['ticker','heartbeat','matches']))
 MAX_AGE = 15
 
 
@@ -59,6 +60,7 @@ class Ticker:
 
 
 def init_crypto(db):
+    live_bars.init_live(db)
     with db:
         db.execute('''CREATE TABLE IF NOT EXISTS crypto_quotes (
             bucket INTEGER, product TEXT, sequence INTEGER, exchange REAL,
@@ -74,6 +76,8 @@ def init_crypto(db):
 def record(db,product,tick):
     bucket = int(tick['received'])//5*5
     with db:
+        db.execute('INSERT OR IGNORE INTO fast_quotes VALUES(?,?,?,?,?)',
+                   (tick['received'], product, tick['exchange'], tick['bid'], tick['ask']))
         db.execute('INSERT OR IGNORE INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?)',
                    (bucket,product,tick['sequence'],tick['exchange'],tick['received'],
                     tick['price'],tick['size'],tick['bid'],tick['ask']))
@@ -89,10 +93,17 @@ def stream(path, tickers):
                 init_crypto(db)
                 with connect(URL,open_timeout=10,close_timeout=3) as ws:
                     ws.send(SUBSCRIBE)
+                    feeds = {k:live_bars.Matches(k,time.time()) for k in tickers}
+                    batch = []
+                    flushed = cleaned = 0
                     started = last_good = time.monotonic()
                     beats = dict.fromkeys(PRODUCTS,started)
                     while True:
-                        msg = json.loads(ws.recv(timeout=10))
+                        try:
+                            msg = json.loads(ws.recv(timeout=10))
+                        except Exception:
+                            live_bars.flush(db,batch,time.time())
+                            raise
                         now = time.time()
                         product = msg.get('product_id')
                         if msg.get('type') == 'error':
@@ -103,15 +114,24 @@ def stream(path, tickers):
                             raise TimeoutError('stream silent')
                         if product not in tickers:
                             continue
+                        feeds[product].receive(db,msg,now)
+                        if now-flushed>=.2 or len(batch)>=500:
+                            clean = now-cleaned>=30
+                            live_bars.flush(db,batch,now,clean)
+                            flushed = now
+                            if clean:
+                                cleaned = now
                         ticker = tickers[product]
                         tick = ticker.accept(msg,now)
                         if not tick:
                             continue
+                        batch.append((now,product,tick['exchange'],tick['bid'],tick['ask']))
                         last_good = time.monotonic()
                         if last_good-started>30:
                             delay = 1
                         bucket = int(now)//5
                         if bucket!=last_sample.get(product):
+                            live_bars.flush(db,batch,now)
                             record(db,product,tick)
                             last_sample[product] = bucket
                         if now-last_report.get(product,0)>=300:

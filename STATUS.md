@@ -1,5 +1,18 @@
 # Research status · 2026-12-25
 
+## Builds 19.1–20.1 · Streaming paper cohort
+
+Use stream-1 only for timing and matched analysis. Leave prior rows and Build 18/19 rules intact. Build 20 is an experimental independent portfolio. No live orders. See README.md for timing censoring and costs.
+
+TAO periodicity diagnostic via python3 cycles.py. Separate checksum-verified Binance TAO/USDT and BTC/USDT proxy, never mixed with Coinbase USD. Non-overlapping four-hour returns from consecutive UTC minutes. Correlate returns with lagged returns within each block. Parentheses show correlations after subtracting that block's fitted BTC exposure. This is descriptive and cannot be used as a forward signal.
+
+| UTC dates | Bars | 4 h | 24 h | 168 h |
+| --- | ---: | ---: | ---: | ---: |
+| Dec 2025–Feb 2026 | 540 | .009 (-.056) | -.047 (-.035) | -.025 (-.079) |
+| Mar–May 2026 | 552 | .080 (.061) | -.009 (.039) | .018 (-.045) |
+
+Weak, inconsistent linear recurrence. Six months include few weekly cycles. No fixed schedule added. This does not rule out nonlinear patterns or different behavior on Coinbase.
+
 ## Crypto pivot
 
 ## Build 19 · Experimental, paper only

@@ -22,6 +22,7 @@
 <h2>Crypto paper trading</h2>
 <label>Portfolio<select id="psBuild">
 <option value="19">Build 19 · Adaptive · BTC / ETH / SOL / TAO</option>
+<option value="20">Build 20 · Independent timeframes · BTC / ETH / SOL</option>
 <option value="18">Build 18 · Control · BTC / ETH / ZEC / SOL</option>
 </select></label><p id="psStatus" role="status">Checking simulation…</p>
 <div class="stats">
@@ -40,7 +41,12 @@
  <p id="psHover"></p><p id="psInfo"></p>
 </div>
 <p>Long only · $10,000 reference capital · $25 planned risk per trade · $100 daily budget · <span id="psLimits"></span></p>
-<p>Simulated fills use sampled asks and bids plus 0.10% per side. Missing quotes can delay exits. Times on this chart are UTC.</p>
+<p>Simulated fills use observed asks and bids plus 0.10% per side. Missing quotes can delay exits. Times on this chart are UTC.</p>
+<details open><summary>Execution and matched results · trailing 24 hours</summary>
+<p id="psLatency"></p><p id="psStress"></p>
+<div class="scroll"><table><thead><tr><th>Pair</th><th>Matched</th><th>18 net</th><th>19 net</th></tr></thead><tbody id="psCompare"></tbody></table></div>
+<p>Only trades closed in both portfolios from the same pair and signal window, without flagged gaps. Different entry prices are possible. The comparison excludes unmatched trades.</p>
+<p id="psCost"></p></details>
 <details open><summary>Strategy journal</summary>
 <div class="scroll"><table><thead><tr><th>Market</th><th>Setup</th><th>Closed</th><th>Wins</th><th>Gaps</th><th>Net USD</th></tr></thead><tbody id="psStats"></tbody></table></div>
 <p>Select a market to review its latest 100 trades. Gaps count trades with over 60 seconds between observed quotes. Net includes those trades.</p>
@@ -63,7 +69,7 @@
   $('Legend').replaceChildren();$('Hover').textContent='';chart.onpointermove=null
   $('Info').textContent=r?[r.rule,r.score!=null?'Score '+r.score+' · '+r.volatility+' · '+r.hold/60+' min':'','Signal '+utc(r.bar),'Observed '+utc(r.seen),'Entry '+utc(r.at),
    r.out?'Exit '+utc(r.out)+' · '+r.reason+' · '+money(r.net)+' net':'Open · Last bid '+fmt(r.bid)+' at '+utc(r.last),
-   r.units+' units',money(r.planned)+' planned risk',r.gap||(!r.out&&data.now-r.last>60)?'Quote gap':''].filter(Boolean).join(' · '):
+   r.units+' units',r.version?'Decision '+(r.seen-r.bar).toFixed(2)+'s · Entry '+(r.at-r.bar).toFixed(2)+'s after close':'',money(r.planned)+' planned risk',r.gap||(!r.out&&data.now-r.last>60)?'Quote gap':''].filter(Boolean).join(' · '):
    'Recent candles · No simulated trade selected. Blank intervals indicate missing or pending candles.'
   const levels=r?[['Entry',r.entry,'#93bcff'],['Stop',r.stop,'#ff9384'],['Target',r.target,'#54ddc4']]:[]
   if(r?.out)levels.push(['Exit',r.exit,'#ffda86'])
@@ -111,7 +117,17 @@
   $('Status').className=stale?'warn':''
   $('Status').textContent=(stale?'Worker delayed':'Monitoring 24/7')+' · Decision window '+utc(d.bar)+' UTC · BTC '+(d.latest['BTC-USD']?.regime||'pending')
   const flex=d.build==='paper19',focus=d.latest[pair]
-  $('Limits').textContent=flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
+  const t=d.timing
+  const dist=x=>x.n?x.median+'s / '+x.p95+'s ('+x.n+')':'pending'
+  $('Latency').textContent='Median / p95 from candle close · Stream candles, all pairs '+dist(t.close)+' · Decisions '+dist(t.decision)+' · Entries '+dist(t.fill)+' · Skipped windows '+t.missed+' · Repairs '+t.repairs
+  $('Stress').textContent='Selected portfolio · '+t.closed+' closed · Net '+money(t.net)+' · With double fees '+money(t.stressed)+' · Estimated spread paid '+money(t.spreads)
+  $('Compare').replaceChildren(...t.matched.map(s=>{
+   const tr=document.createElement('tr')
+   for(const v of [s.pair,s.n,s.n?money(s.control):'—',s.n?money(s.adaptive):'—'])tr.insertCell().textContent=v
+   return tr
+  }))
+  $('Cost').textContent='Build 19 · BTC / ETH / SOL · Fee-adjusted stop replay after 1R · '+t.armed+' eligible · Change in net '+(t.armed?money(t.difference):'pending')
+  $('Limits').textContent=d.build==='paper20'?'1m / 5m / 15m / 1h · Cost floor after 1R · 15–120 min':flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
   $('Context').textContent=
     [pair,focus?.state||'Awaiting candles',focus?.regime,focus?.volatility,focus?.rule,
      focus?.score!=null?'Score '+focus.score+' · '+focus.prior_n+' comparable trades · '+focus.adjustment+' points':'',
@@ -122,7 +138,7 @@
   $('Pairs').replaceChildren(...d.pairs.map(p=>{
    const b=document.createElement('button'),s=d.latest[p],open=d.positions.find(v=>v.pair===p)
    b.setAttribute('aria-pressed',p===pair);b.textContent=p
-   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||'15 min')]){
+   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||(d.build==='paper20'?'1 min':'15 min'))]){
     const span=document.createElement('span');span.textContent=line;b.append(span)
    }
    b.onclick=()=>{pair=p;selected='auto';refresh()};return b

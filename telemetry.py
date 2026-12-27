@@ -1,6 +1,7 @@
-"""Read-only Phase 1 samples. Never run queries or send alerts on the trading clock."""
+"""Read-only operational diagnostics outside the paper decision worker."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import shutil
 import sqlite3
@@ -42,12 +43,52 @@ def candles(db, now):
                    unaudited=15-n, gaps=gaps, empty=empty, repairs=repairs)
 
 
+def window(db, now):
+    """Check one settled minute. Quiet pairs can have valid empty stream audits."""
+    close = int((now-15)//60)*60
+    audited = {pair for pair, status in db.execute(
+        'SELECT product,status FROM minute_audit WHERE stamp=?', (close-60,))
+        if status in ('stream','confirmed','corrected','empty')}
+    done = {r['pair'] for r in paper.records(db, 'bar=?', (close,), 'paper20')
+            if r.get('version') == timing.VERSION and 'regime' in r}
+    return dict(close=close, stream_missing=sorted(set(PRODUCTS)-audited),
+                decision_missing=sorted(set(timing.COMMON)-done))
+
+
+def startup(health, started):
+    """Wait for a whole post-start minute. Keep older rolling issues separate."""
+    check = health['window']
+    if check['close']-60 <= started or health['warming']:
+        return None
+    problems = []
+    if check['stream_missing']:
+        problems.append('Incomplete stream audit')
+    if check['decision_missing']:
+        problems.append('Incomplete Build 20 decisions')
+    return dict(commit=os.getenv('RAILWAY_GIT_COMMIT_SHA','')[:12] or 'unknown',
+                started=int(started), at=health['at'], status='degraded' if problems or health['alerts'] else 'healthy',
+                stream_total=len(PRODUCTS), decision_total=len(timing.COMMON),
+                warnings=health['alerts'],
+                issues=problems, ws_age_s=health['ws_age_s'], free_mb=health['free_mb'], **check)
+
+
+def evidence(issue, health, metrics):
+    """Attach measurements to each warning without inferring its cause."""
+    for row in metrics:
+        label = row.get('book') or row.get('pair')
+        if label and issue.startswith(label+' '):
+            return {k:v for k,v in row.items() if k!='event'}
+    return {k:health[k] for k in ('error','ws_age_s','stale_pairs','paper_age_s',
+                                  'collector_age_s','db_mb','free_mb') if k in health}
+
+
 def sample(app, now, started):
     path = Path(app.db).resolve()
     disk = shutil.disk_usage(path.parent)
     size = path.stat().st_size
     alerts = []
-    age = max(0, int(now-min(app.ws_beats.get(p, started) for p in PRODUCTS)))
+    ages = {p:max(0, int(now-app.ws_beats.get(p, started))) for p in PRODUCTS}
+    age = max(ages.values())
     if age >= 90:
         alerts.append('WebSocket heartbeat stale')
     if now-started >= 30 and now-app.paper_beat['at'] > 30:
@@ -64,6 +105,7 @@ def sample(app, now, started):
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
         books = [decisions(db, now, b) for b in paper.BOOKS]
         feeds = list(candles(db, now))
+        check = window(db, now)
     for b in books:
         if b['missed'] + b['absent'] >= 2:
             alerts.append(b['book']+' missed or absent decisions')
@@ -75,17 +117,24 @@ def sample(app, now, started):
     warming = len(app.ws_beats)<len(PRODUCTS) and now-started<90
     return dict(event='lb_health', at=int(now), warming=warming, alerts=alerts, active=len(alerts),
                 db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
-                ws_age_s=age), books+feeds
+                ws_age_s=age, stale_pairs=[p for p,a in ages.items() if a>=90],
+                paper_age_s=int(max(0, now-(app.paper_beat['at'] or started))),
+                collector_age_s=int(max(0, now-app.heartbeat['at'])),
+                window=check), books+feeds
 
 
 def emit(event, level='info', **fields):
     message = event + (' · '+fields['issue'] if 'issue' in fields else '')
+    if event == 'lb_deployment':
+        message += ' · '+fields['commit']+' · '+fields['status']
     print(json.dumps(dict(message=message, event=event, level=level, **fields),
                      allow_nan=False), flush=True)
 
 
 def poll(app, now, started):
-    previous = (app.ops or {}).get('alerts', [])
+    last = app.ops or {}
+    previous = last.get('alerts', [])
+    metrics = []
     try:
         health, metrics = sample(app, now, started)
         for row in metrics:
@@ -95,10 +144,15 @@ def poll(app, now, started):
         alerts = sorted(set(previous) | {'Telemetry unavailable'})
         health = dict(event='lb_health', at=int(now), alerts=alerts, active=len(alerts),
                       error=type(exc).__name__)
-    app.ops = health
+    report = last.get('startup')
+    if report is None and 'window' in health:
+        report = startup(health, started)
+        if report:
+            emit('lb_deployment', level='warn' if report['status']=='degraded' else 'info', **report)
+    app.ops = dict(health, startup=report)
     emit(**health)
     for alert in sorted(set(health['alerts']) - set(previous)):
-        emit('lb_alert', level='error', issue=alert)
+        emit('lb_alert', level='error', issue=alert, evidence=evidence(alert,health,metrics))
     for alert in sorted(set(previous) - set(health['alerts'])):
         emit('lb_recovery', issue=alert)
 

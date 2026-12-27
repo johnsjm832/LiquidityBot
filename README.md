@@ -2,6 +2,14 @@
 
 Coinbase spot research for BTC, ETH, SOL, TAO and ZEC. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
+## Phase 3 · Automatic diagnostics
+
+After the first fully observed minute following each process start, the read-only worker emits one `lb_deployment` report. This requires a readable journal and completion of heartbeat warm-up. Find the latest report under Deployment check on the authenticated dashboard or in Railway logs. Check the deployment label and short commit, the five stream audits, the three Build 20 decisions, and any active warnings. A valid quiet minute counts as an audit. An archive repair cannot prove that the stream was complete.
+
+Startup results remain fixed for that process. Current `lb_health` samples carry the latest settled window. Rolling warnings can include pre-restart events. `lb_alert` carries measurements for the affected portfolio, pair or worker. The separate hourly check reads Railway deployment state and telemetry to cover failures before startup. A skipped research-only build leaves the running deployment in place.
+
+All automated diagnostics are observational. No strategy promotion, risk adjustment, order, configuration write or deployment is triggered by an alert.
+
 ## Phase 1 · Production monitoring
 
 The authenticated dashboard shows the latest operational sample and per-book 24-hour latency. The observer runs around second 20 each minute on a separate thread using a read-only SQLite connection. It does not control the worker or change the public liveness check. No credentials, trades or raw quotes in the new events.

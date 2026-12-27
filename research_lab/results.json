@@ -1,0 +1,281 @@
+{
+  "BTC-USD": {
+    "sha256": "5d41620a364a6089bfbde1d01b8e6a0f3511a6dc8fb22f2cbe22103c805d8ee9",
+    "first": {
+      "eligible": 1909,
+      "excluded": 0,
+      "baseline": {
+        "n": 188,
+        "days": 20,
+        "rules": {
+          "sweep": 145,
+          "retest": 43
+        },
+        "bp_per_opportunity": {
+          "net20": -23.1462,
+          "net40": -43.1462,
+          "delayed20": -14.9794
+        }
+      },
+      "challenger": {
+        "n": 109,
+        "days": 20,
+        "rules": {
+          "sweep": 88,
+          "retest": 21
+        },
+        "bp_per_opportunity": {
+          "net20": -16.8492,
+          "net40": -28.445,
+          "delayed20": -12.5191
+        }
+      }
+    },
+    "second": {
+      "eligible": 931,
+      "excluded": 18,
+      "baseline": {
+        "n": 94,
+        "days": 10,
+        "rules": {
+          "sweep": 73,
+          "retest": 21
+        },
+        "bp_per_opportunity": {
+          "net20": -27.6001,
+          "net40": -47.6001,
+          "delayed20": -29.9003
+        }
+      },
+      "challenger": {
+        "n": 48,
+        "days": 10,
+        "rules": {
+          "sweep": 40,
+          "retest": 8
+        },
+        "bp_per_opportunity": {
+          "net20": -15.1192,
+          "net40": -25.332,
+          "delayed20": -19.1589
+        }
+      }
+    }
+  },
+  "ETH-USD": {
+    "sha256": "616b43a03bd5519e67b852f7e1ee3e73055519b683e86c779bf487d4de69568d",
+    "first": {
+      "eligible": 1909,
+      "excluded": 0,
+      "baseline": {
+        "n": 43,
+        "days": 18,
+        "rules": {
+          "retest": 43
+        },
+        "bp_per_opportunity": {
+          "net20": -14.091,
+          "net40": -34.091,
+          "delayed20": -13.4888
+        }
+      },
+      "challenger": {
+        "n": 12,
+        "days": 8,
+        "rules": {
+          "retest": 12
+        },
+        "bp_per_opportunity": {
+          "net20": -3.4037,
+          "net40": -8.9851,
+          "delayed20": -6.1428
+        }
+      }
+    },
+    "second": {
+      "eligible": 931,
+      "excluded": 18,
+      "baseline": {
+        "n": 21,
+        "days": 9,
+        "rules": {
+          "retest": 21
+        },
+        "bp_per_opportunity": {
+          "net20": -15.3901,
+          "net40": -35.3901,
+          "delayed20": -11.8265
+        }
+      },
+      "challenger": {
+        "n": 7,
+        "days": 5,
+        "rules": {
+          "retest": 7
+        },
+        "bp_per_opportunity": {
+          "net20": -18.9371,
+          "net40": -25.6038,
+          "delayed20": -11.9718
+        }
+      }
+    }
+  },
+  "SOL-USD": {
+    "sha256": "e232a0c572c432d2ed3a15936813878788eccc3041b259309ec2596a7d8dd011",
+    "first": {
+      "eligible": 1909,
+      "excluded": 0,
+      "baseline": {
+        "n": 73,
+        "days": 20,
+        "rules": {
+          "momentum": 73
+        },
+        "bp_per_opportunity": {
+          "net20": -10.6182,
+          "net40": -30.6182,
+          "delayed20": -18.2026
+        }
+      },
+      "challenger": {
+        "n": 67,
+        "days": 20,
+        "rules": {
+          "momentum": 67
+        },
+        "bp_per_opportunity": {
+          "net20": -7.7947,
+          "net40": -26.1508,
+          "delayed20": -15.0268
+        }
+      }
+    },
+    "second": {
+      "eligible": 929,
+      "excluded": 20,
+      "baseline": {
+        "n": 42,
+        "days": 10,
+        "rules": {
+          "momentum": 42
+        },
+        "bp_per_opportunity": {
+          "net20": -10.1769,
+          "net40": -30.1769,
+          "delayed20": -16.7012
+        }
+      },
+      "challenger": {
+        "n": 38,
+        "days": 10,
+        "rules": {
+          "momentum": 38
+        },
+        "bp_per_opportunity": {
+          "net20": -17.2158,
+          "net40": -35.3111,
+          "delayed20": -19.4786
+        }
+      }
+    }
+  },
+  "TAO-USD": {
+    "sha256": "a20a379859f00ddb813c10033515b6e46a63300efbbbc6737b0eca0f77694f4f",
+    "first": {
+      "eligible": 1909,
+      "excluded": 0,
+      "baseline": {
+        "n": 49,
+        "days": 18,
+        "rules": {
+          "reclaim": 49
+        },
+        "bp_per_opportunity": {
+          "net20": -40.8174,
+          "net40": -60.8174,
+          "delayed20": -32.8343
+        }
+      },
+      "challenger": {
+        "n": 23,
+        "days": 17,
+        "rules": {
+          "reclaim": 23
+        },
+        "bp_per_opportunity": {
+          "net20": -18.5099,
+          "net40": -27.8977,
+          "delayed20": -18.7971
+        }
+      }
+    },
+    "second": {
+      "eligible": 929,
+      "excluded": 20,
+      "baseline": {
+        "n": 22,
+        "days": 8,
+        "rules": {
+          "reclaim": 22
+        },
+        "bp_per_opportunity": {
+          "net20": 6.5727,
+          "net40": -13.4273,
+          "delayed20": 12.7379
+        }
+      },
+      "challenger": {
+        "n": 12,
+        "days": 8,
+        "rules": {
+          "reclaim": 12
+        },
+        "bp_per_opportunity": {
+          "net20": 13.1726,
+          "net40": 2.2635,
+          "delayed20": 5.7913
+        }
+      }
+    }
+  },
+  "ZEC-USD": {
+    "sha256": "b1f51e6e8424f8b6da2689df9da739e4b89c4ac15b9e89a0de2162398fd9da9d",
+    "first": {
+      "eligible": 1909,
+      "excluded": 0,
+      "baseline": {
+        "n": 215,
+        "days": 20,
+        "rules": {
+          "sweep": 147,
+          "momentum": 68
+        },
+        "bp_per_opportunity": {
+          "net20": -22.7252,
+          "net40": -42.7252,
+          "delayed20": -12.3244
+        }
+      },
+      "challenger": null
+    },
+    "second": {
+      "eligible": 929,
+      "excluded": 20,
+      "baseline": {
+        "n": 104,
+        "days": 10,
+        "rules": {
+          "sweep": 74,
+          "momentum": 30
+        },
+        "bp_per_opportunity": {
+          "net20": -23.7081,
+          "net40": -43.7081,
+          "delayed20": -25.3087
+        }
+      },
+      "challenger": null
+    }
+  }
+}

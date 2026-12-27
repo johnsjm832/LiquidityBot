@@ -1,0 +1,10 @@
+*
+!crypto_screen.py
+!crypto_screen_results.json
+!flex.py
+!research_lab/
+research_lab/*
+!research_lab/__init__.py
+!research_lab/compare.py
+!research_lab/test_compare.py
+!research_lab/check.sh

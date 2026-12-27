@@ -28,7 +28,7 @@ The dashboard opens on Build 19. Its selector switches to Build 18 for compariso
 
 Every 15 minutes, use the last minute, five-minute candle, six quarter hours and rolling hourly trend. BTC context and common markets require full coverage. TAO requires at least 12 actual traded minutes per quarter hour and all last five minutes, without filling blanks. Thin trading or an outage can still distort extrema. Compare the average range of the latest two quarters with the prior four. Over 1.3 times is expanding and under 0.7 contracting.
 
-BTC, ETH and SOL score sweeps, retests and momentum. TAO instead tests a revisit of the first four bars' low after the fifth trades at least one average range above it. The sixth must touch within a quarter range or lower, recover above support and close green, with positive five-minute confirmation. No fixed cycle length is assumed.
+BTC, ETH and SOL score sweeps, retests and momentum. TAO instead tests a revisit of the first four bars' low after the fifth trades at least one average range above it. The sixth must touch within a quarter range or lower, recover above support and close green, with positive five-minute confirmation. No fixed cycle length is assumed. TAO uses decimal prices for its inclusive high and low comparisons. The dashboard separates legacy trades from `reclaim-decimal-1`. Earlier results remain in portfolio totals and risk limits, but cannot affect the new TAO score.
 
 Score starts at 30 for a pattern. Add 15 for aligned hourly trend, 15 for a green five-minute candle, 10 each for a green minute, BTC outside downtrend, outperforming BTC and matching volatility. Fades favor stable ranges, breakouts favor expansion. At least 20 gap-free prior closes in the same pair, rule, trend and volatility bucket allow up to five points either way from ten times mean net R rounded across the last 50 matches. No future outcomes or cross-version history. Select the highest score, require 70, veto altcoins when BTC trends down.
 
@@ -45,6 +45,8 @@ The authenticated dashboard shows the shared experimental portfolio above the in
 - Authenticated GET /paper accepts pair (e.g. BTC-USD) and optional bar (UTC epoch seconds). Use the worker heartbeat in /readyz for liveness. Records survive redeploys on the existing volume. No order actions are exposed.
 
 ## Railway observation service
+Production uses the root Dockerfile and Railway service settings. Preserve /healthz with a 60-second deployment timeout and restart on failure with three retries. Keep one replica and the existing journal mount. Production watches every change except the isolated research_lab and .railway directories and AGENTS.md. The TypeScript configuration in .railway is for repository-only sandboxes. Never apply that test stack to production.
+
 Install requirements.txt for the service and stream tests. Use one replica with a persistent /data mount, HTTPS and DASHBOARD_PASSWORD (16+ characters, login research). Coinbase uses public market data. No account or broker orders. The Docker build includes smoke tests.
 
 - Authenticated /markets returns all five USD tickers. /btc remains a BTC-only compatibility route. Quotes older than 15 seconds are hidden. crypto_quotes samples the first valid update per product per five-second receipt bucket, retained seven days. Trade-associated quotes are not order book depth.

@@ -1,4 +1,10 @@
-# Research status · 2026-12-25
+# Research status · 2026-12-26
+
+## TAO precision · reclaim-decimal-1
+
+Build 19 now compares both inclusive TAO boundaries in decimal arithmetic. Old rows remain untagged and frozen. New TAO decisions carry a separate signal version, independent of the stream timing version. Only closed, gap-free outcomes of the new TAO version can influence its prior score. Exposure and daily limits remain shared across versions.
+
+On the pinned Coinbase sample the November 30 08:15 UTC bounce meets its threshold exactly. The November 24–December 13 raw setup count increased from 49 to 50, with mean one-hour return −41.78 bp after illustrative 20 bp costs. December 14–23 stayed at 22 events and +6.57 bp. The Build 19 table below records the original result. No threshold was recalibrated and the research filter remains offline.
 
 ## Builds 19.1–20.1 · Streaming paper cohort
 

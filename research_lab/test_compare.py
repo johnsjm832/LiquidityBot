@@ -4,6 +4,7 @@ from pathlib import Path
 
 from crypto_screen import BAR, Candle, bp
 from research_lab.compare import compare, expanding, run
+from flex import reclaim
 
 
 class Replay(unittest.TestCase):
@@ -52,6 +53,18 @@ class Replay(unittest.TestCase):
         self.data[5*BAR] = Candle(99,103,98,102,4)
         sample = compare(self.data,'TAO-USD',0,12*BAR)
         self.assertEqual(sample['challenger']['rules'],{'reclaim':1})
+
+    def test_reclaim_decimal_boundaries(self):
+        # Five equal ranges of 0.89. A binary float sum can exceed 184.94.
+        base = Candle(184.40,184.94,184.05,184.35,1)
+        trigger = Candle(184.35,185,184.2725,184.57,1)
+        shifted = base._replace(h=184.96,l=184.07)
+        bars = [base,shifted,shifted,shifted,base,trigger]
+        self.assertTrue(reclaim(bars))
+        self.assertFalse(reclaim(bars[:-1]+[trigger._replace(l=184.27250001)]))
+        self.assertFalse(reclaim(bars[:4]+[base._replace(h=184.93999999),trigger]))
+        self.assertFalse(reclaim(bars[:-1]+[trigger._replace(o=184.57)]))
+        self.assertFalse(reclaim(bars[:-1]+[Candle(184,184.5,183.9,184.05,1)]))
 
     def test_reject_unpinned_input(self):
         with tempfile.TemporaryDirectory() as tmp:

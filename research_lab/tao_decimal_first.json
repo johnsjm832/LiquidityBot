@@ -1,0 +1,28 @@
+{
+  "eligible": 1909,
+  "excluded": 0,
+  "baseline": {
+    "n": 50,
+    "days": 18,
+    "rules": {
+      "reclaim": 50
+    },
+    "bp_per_opportunity": {
+      "net20": -41.7772,
+      "net40": -61.7772,
+      "delayed20": -33.6426
+    }
+  },
+  "challenger": {
+    "n": 24,
+    "days": 17,
+    "rules": {
+      "reclaim": 24
+    },
+    "bp_per_opportunity": {
+      "net20": -19.9159,
+      "net40": -29.5159,
+      "delayed20": -19.8861
+    }
+  }
+}

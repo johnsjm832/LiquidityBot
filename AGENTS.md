@@ -14,7 +14,7 @@ Read STATUS.md first. Active Coinbase research covers BTC, ETH, SOL, TAO and ZEC
 | Coinbase event study and paired SOL test | BUILD17.md, SOL17.md, crypto_screen.py, test_crypto_screen.py, crypto_screen_results.json |
 | Continuous crypto candles and backfill | crypto_history.py, test_btc_stream.py |
 | Coinbase public ticker | btc_stream.py, test_btc_stream.py, requirements.txt |
-| Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, railway.toml |
+| Railway shadow journal | monitor.py, dashboard.html, service.py, test_service.py, Dockerfile, README.md |
 | Shadow decisions and shared limits | forward.py, test_forward.py, engine.py |
 | Instrument-specific candidates | adaptive.py, adaptive_results.json, test_adaptive.py |
 | Shadow review and paper snapshot | shadow.py, test_shadow.py, review.html |

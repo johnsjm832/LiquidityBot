@@ -232,6 +232,7 @@ def step(db, now=None, book='paper18'):
                         closed = records(db, "state='closed' AND pair=? AND closed_at<? ORDER BY closed_at DESC",
                                          (pair,bar),book)
                         return [x['net']/x['planned'] for x in closed if not x['gap']
+                                and (pair != flex.TAO or x.get('signal_version') == flex.TAO_VERSION)
                                 and (x['rule'],x['regime'],x['volatility'])==(rule,regime,vol)][:50]
                     row.update(flex.evaluate(pair,frames,regime,trend,change,benchmark,prior))
                 else:
@@ -247,6 +248,8 @@ def step(db, now=None, book='paper18'):
                     row.update(source=audit[0],close_exchange=audit[1],close_received=audit[2])
                 else:
                     row['source'] = 'archive'
+            if book == 'paper19' and pair == flex.TAO:
+                row['signal_version'] = flex.TAO_VERSION
             row['version'] = timing.VERSION
             save(db, row, book)
             changed = True
@@ -300,8 +303,14 @@ def report(db, query, now, beat):
     for p in rules:
         for rule in rules[p]:
             closed = [r for r in rows if r['pair']==p and r['rule']==rule and r['state']=='closed']
-            stats.append(dict(pair=p, rule=rule, n=len(closed), net=sum(r['net'] for r in closed),
-                              wins=sum(r['net']>0 for r in closed), gaps=sum(r['gap'] for r in closed)))
+            groups = {flex.TAO_VERSION: []} if p == flex.TAO else {None: []}
+            for r in closed:
+                version = r.get('signal_version','legacy') if p == flex.TAO else None
+                groups.setdefault(version, []).append(r)
+            for version, group in groups.items():
+                stats.append(dict(pair=p, rule=rule, signal_version=version, n=len(group),
+                                  net=sum(r['net'] for r in group), wins=sum(r['net']>0 for r in group),
+                                  gaps=sum(r['gap'] for r in group)))
     start = int(chosen['bar']-BAR*2 if chosen else now//60*60-7200)
     end = min(int(now), int(chosen.get('out', now))+900) if chosen else int(now)
     candles = db.execute('''SELECT stamp,o,h,l,c FROM crypto_minutes WHERE product=?

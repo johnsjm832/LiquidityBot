@@ -144,11 +144,11 @@
    b.onclick=()=>{pair=p;selected='auto';refresh()};return b
   }))
   menu.replaceChildren(new Option('Current market · Follow open trade','auto'),...d.trades.map(r=>new Option(
-   utc(r.at)+' · '+r.rule+' · '+(r.out?r.reason+' '+money(r.net):'Open'),r.bar)))
+   utc(r.at)+' · '+(r.pair==='TAO-USD'?(r.signal_version||'legacy reclaim'):r.rule)+' · '+(r.out?r.reason+' '+money(r.net):'Open'),r.bar)))
   menu.value=selected
   $('Stats').replaceChildren(...d.stats.map(s=>{
    const tr=document.createElement('tr')
-   for(const v of [s.pair,s.rule,s.n,s.wins,s.gaps,money(s.net)])tr.insertCell().textContent=v
+   for(const v of [s.pair,s.signal_version==='legacy'?'legacy reclaim':s.signal_version || s.rule,s.n,s.wins,s.gaps,money(s.net)])tr.insertCell().textContent=v
    tr.lastChild.style.color=tint(s.net);return tr
   }))
   paint()

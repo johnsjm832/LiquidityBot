@@ -4,6 +4,7 @@ from contextlib import closing
 from btc_stream import PRODUCTS, Ticker, init_crypto, stream
 from crypto_history import archive, coverage
 import paper
+import telemetry
 from monitor import init, collect, readiness
 from datetime import datetime
 from sessions import NY
@@ -102,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
             check['ready'] = not check['problems']
             if self.path=='/readyz':
                 return self.reply(200 if check['ready'] else 503,json.dumps(check).encode())
-            return self.reply(200,json.dumps(dict(rows=rows,status=status,health=check,coverage=counts)).encode())
+            return self.reply(200,json.dumps(dict(rows=rows,status=status,health=check,coverage=counts,ops=self.server.ops)).encode())
         self.reply(404)
 
     do_HEAD = do_GET
@@ -140,6 +141,8 @@ def server(port,path,password):
     app.tickers = {p:Ticker(p) for p in PRODUCTS}
     app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
     app.db, app.status = path, {}
+    app.ops = None
+    app.ws_beats = {}
     app.paper_beat = {'at':0}
     app.heartbeat = {'at':int(time.time())}
     app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
@@ -158,8 +161,9 @@ if __name__=='__main__':
         os.setuid(65532)
     with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
         threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
-        threading.Thread(target=stream,args=(app.db,app.tickers),daemon=True).start()
+        threading.Thread(target=stream,args=(app.db,app.tickers,app.ws_beats),daemon=True).start()
         threading.Thread(target=archive,args=(app.db,),daemon=True).start()
         threading.Thread(target=paper.run,args=(app.db,app.paper_beat),daemon=True).start()
+        threading.Thread(target=telemetry.watch,args=(app,),daemon=True).start()
         print('Authenticated journal ready')
         app.serve_forever()

@@ -118,8 +118,8 @@
   $('Status').textContent=(stale?'Worker delayed':'Monitoring 24/7')+' · Decision window '+utc(d.bar)+' UTC · BTC '+(d.latest['BTC-USD']?.regime||'pending')
   const flex=d.build==='paper19',focus=d.latest[pair]
   const t=d.timing
-  const dist=x=>x.n?x.median+'s / '+x.p95+'s ('+x.n+')':'pending'
-  $('Latency').textContent='Median / p95 from candle close · Stream candles, all pairs '+dist(t.close)+' · Decisions '+dist(t.decision)+' · Entries '+dist(t.fill)+' · Skipped windows '+t.missed+' · Repairs '+t.repairs
+  const dist=x=>x.n?x.median+'s / '+x.p95+'s / '+x.p99+'s ('+x.n+')':'pending'
+  $('Latency').textContent='Median / p95 / p99 from candle close · Stream candles, all pairs '+dist(t.close)+' · Decisions '+dist(t.decision)+' · Entries '+dist(t.fill)+' · Skipped windows '+t.missed+' · Repairs '+t.repairs
   $('Stress').textContent='Selected portfolio · '+t.closed+' closed · Net '+money(t.net)+' · With double fees '+money(t.stressed)+' · Estimated spread paid '+money(t.spreads)
   $('Compare').replaceChildren(...t.matched.map(s=>{
    const tr=document.createElement('tr')

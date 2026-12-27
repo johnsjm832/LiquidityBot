@@ -40,10 +40,14 @@ class StreamTests(unittest.TestCase):
                 patch('btc_stream.time.sleep',side_effect=[None,KeyboardInterrupt]):
             ws = MagicMock()
             connect.return_value.__enter__.return_value=ws
-            ws.recv.side_effect=[TimeoutError(),json.dumps(MSG),json.dumps(dict(MSG,sequence=6)),TimeoutError()]
+            beats = {}
+            heartbeat = dict(MSG, type='heartbeat', last_trade_id=1)
+            ws.recv.side_effect=[TimeoutError(),json.dumps(heartbeat),json.dumps(MSG),
+                                 json.dumps(dict(MSG,sequence=6)),TimeoutError()]
             path=folder+'/journal.db'
             with self.assertRaises(KeyboardInterrupt):
-                stream(path,{"BTC-USD":t})
+                stream(path,{"BTC-USD":t},beats)
+            self.assertEqual(beats,{"BTC-USD":NOW})
             self.assertEqual(ws.send.call_count,2)
             ws.send.assert_called_with(SUBSCRIBE)
             self.assertEqual(t.count,2)

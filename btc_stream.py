@@ -83,7 +83,7 @@ def record(db,product,tick):
                     tick['price'],tick['size'],tick['bid'],tick['ask']))
 
 
-def stream(path, tickers):
+def stream(path, tickers, heartbeats=None):
     from websockets.sync.client import connect
     delay = 1
     last_sample, last_report = {}, {}
@@ -115,6 +115,8 @@ def stream(path, tickers):
                         if product not in tickers:
                             continue
                         feeds[product].receive(db,msg,now)
+                        if heartbeats is not None and msg.get('type')=='heartbeat':
+                            heartbeats[product] = now
                         if now-flushed>=.2 or len(batch)>=500:
                             clean = now-cleaned>=30
                             live_bars.flush(db,batch,now,clean)

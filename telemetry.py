@@ -1,0 +1,111 @@
+"""Read-only Phase 1 samples. Never run queries or send alerts on the trading clock."""
+from contextlib import closing
+import json
+from pathlib import Path
+import shutil
+import sqlite3
+import time
+
+from btc_stream import PRODUCTS
+import flex
+import paper
+import timing
+
+
+def decisions(db, now, book):
+    """One hour of due pair windows. Count every bar/pair once, even on retries."""
+    interval = 60 if book == 'paper20' else paper.BAR
+    pairs = {'paper18': paper.PRODUCTS, 'paper19': flex.RULES, 'paper20': timing.COMMON}[book]
+    end = int((now - paper.GRACE) // interval) * interval
+    rows = [r for r in paper.records(db, 'bar>? AND bar<=?', (end-3600, end), book)
+            if r.get('version') == timing.VERSION and r['pair'] in pairs]
+    times = timing.distribution([(r['seen']-r['bar'])*1000 for r in rows if 'regime' in r])
+    return dict(event='lb_latency', book=book, samples=times['n'], median_ms=times['median'],
+                p95_ms=times['p95'], p99_ms=times['p99'],
+                missed=sum(r['state']=='missed window' for r in rows),
+                data_gaps=sum(r['state']=='data gap' for r in rows),
+                absent=len(pairs)*(3600//interval)-len(rows))
+
+
+def candles(db, now):
+    # Allow 15 s for heartbeats. The archive can repair a gap after this sample.
+    end = int((now-15)//60)*60
+    bounds = (end-900, end)
+    counts = dict(db.execute('''SELECT product,count(*) FROM crypto_minutes
+        WHERE stamp>=? AND stamp<? AND v>0 GROUP BY product''', bounds))
+    audit = {p: (n,g,e,r) for p,n,g,e,r in db.execute('''SELECT product,count(*),
+        sum(status='gap'),sum(status='empty'),sum(status IN ('repaired','corrected'))
+        FROM minute_audit WHERE stamp>=? AND stamp<? GROUP BY product''', bounds)}
+    for pair in PRODUCTS:
+        n, gaps, empty, repairs = audit.get(pair, (0,0,0,0))
+        yield dict(event='lb_candles', pair=pair, missing=15-counts.get(pair,0),
+                   unaudited=15-n, gaps=gaps, empty=empty, repairs=repairs)
+
+
+def sample(app, now, started):
+    path = Path(app.db).resolve()
+    disk = shutil.disk_usage(path.parent)
+    size = path.stat().st_size
+    alerts = []
+    age = max(0, int(now-min(app.ws_beats.get(p, started) for p in PRODUCTS)))
+    if age >= 90:
+        alerts.append('WebSocket heartbeat stale')
+    if now-started >= 30 and now-app.paper_beat['at'] > 30:
+        alerts.append('Paper worker stale')
+    if now-app.heartbeat['at'] > 180:
+        alerts.append('Collector stale')
+    if app.status.get('Backup','').startswith('Failed'):
+        alerts.append('Snapshot failed')
+    if disk.free <= .2*disk.total:
+        alerts.append('Volume at least 80% full')
+    if disk.free < size*1.1:
+        alerts.append('Low snapshot headroom')
+
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
+        books = [decisions(db, now, b) for b in paper.BOOKS]
+        feeds = list(candles(db, now))
+    for b in books:
+        if b['missed'] + b['absent'] >= 2:
+            alerts.append(b['book']+' missed or absent decisions')
+        if b['samples'] >= 10 and b['p95_ms'] >= 4000:
+            alerts.append(b['book']+' p95 near deadline')
+    for f in feeds:
+        if f['gaps'] + f['unaudited'] >= 3:
+            alerts.append(f['pair']+' stream gaps')
+    warming = len(app.ws_beats)<len(PRODUCTS) and now-started<90
+    return dict(event='lb_health', at=int(now), warming=warming, alerts=alerts, active=len(alerts),
+                db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
+                ws_age_s=age), books+feeds
+
+
+def emit(event, level='info', **fields):
+    message = event + (' · '+fields['issue'] if 'issue' in fields else '')
+    print(json.dumps(dict(message=message, event=event, level=level, **fields),
+                     allow_nan=False), flush=True)
+
+
+def poll(app, now, started):
+    previous = (app.ops or {}).get('alerts', [])
+    try:
+        health, metrics = sample(app, now, started)
+        for row in metrics:
+            emit(**row)
+    except Exception as exc:
+        # A failed read cannot clear a previously active alarm.
+        alerts = sorted(set(previous) | {'Telemetry unavailable'})
+        health = dict(event='lb_health', at=int(now), alerts=alerts, active=len(alerts),
+                      error=type(exc).__name__)
+    app.ops = health
+    emit(**health)
+    for alert in sorted(set(health['alerts']) - set(previous)):
+        emit('lb_alert', level='error', issue=alert)
+    for alert in sorted(set(previous) - set(health['alerts'])):
+        emit('lb_recovery', issue=alert)
+
+
+def watch(app):
+    started = time.time()
+    while True:
+        # Offset from both the decision deadline and the 15-second entry window.
+        time.sleep((20-time.time()) % 60 or 60)
+        poll(app, time.time(), started)

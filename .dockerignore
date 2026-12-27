@@ -32,3 +32,5 @@
 !live_bars.py
 !timing.py
 !test_timing.py
+!telemetry.py
+!test_telemetry.py

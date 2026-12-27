@@ -43,7 +43,11 @@ class JournalTest(unittest.TestCase):
                             db.close()
                             self.assertEqual(call('/healthz',False)[0],200)
                             self.assertEqual(call('/',False)[0],401)
+                            app.ops = {'at': 123, 'alerts': ['Collector stale']}
                             self.assertEqual(call('/journal',False)[0],401)
+                            self.assertEqual(json.loads(call('/journal')[1])['ops'],app.ops)
+                            self.assertNotIn(b'Collector stale',call('/healthz',False)[1])
+                            self.assertIn(b'Median / p95 / p99',call('/')[1])
                             self.assertEqual(call('/paper',False)[0],401)
                             self.assertEqual(call('/paper?pair=QQQ')[0],400)
                             self.assertEqual(call('/paper?build=20',False)[0],401)

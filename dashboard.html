@@ -5,6 +5,7 @@ body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1
 <p>Coinbase USD · 24-hour observation · No orders</p>
 <div style="overflow:auto"><table><thead><tr><th>Pair</th><th>Last</th><th>Bid</th><th>Ask</th><th>Spread (bp)</th></tr></thead><tbody id="markets"></tbody></table></div>
 <p id="quote">Connecting…</p><p id="coverage"></p>
+<p id="ops" role="status">Checking operations…</p>
 <!--paper-->
 <h2>BTC morning benchmark</h2><p>09:30–12:00 New York · Closed minutes · Historical equity sessions remain available</p>
 <b id="health" role="status">Checking collector…</b><p id="feeds"></p><select id="pick" aria-label="Session"></select>
@@ -59,13 +60,21 @@ async function refresh(){
  try{let response=await fetch('/journal');if(!response.ok)throw Error()
  const data=await response.json(),old=pick.value;rows=data.rows
  el('coverage').textContent='1-minute candles in last 24h / 1,440 · '+Object.entries(data.coverage).map(([k,v])=>k+' '+v.minutes).join(' · ')
+ const ops=data.ops, fresh=ops && !ops.error && Date.now()/1000-ops.at<150
+ const warnings=fresh?ops.alerts:[]
+ el('ops').style.color=fresh && !warnings.length?'#54ddc4':'#ffbc79'
+ el('ops').textContent=!fresh?'Operations unavailable or stale':
+  [warnings.length?'Alert · '+warnings.join(' · '):ops.warming?'Waiting for heartbeats':'No active alerts',
+   'Journal '+ops.db_mb+' MB',ops.free_mb+' MB free',
+   'WebSocket oldest heartbeat '+ops.ws_age_s+'s ago at sample',
+   'Updated '+when(ops.at)+' ET'].join(' · ')
  el('health').textContent=data.health.ready?'Collector ready':'Collector degraded · '+data.health.problems.join(' | ')
  el('health').style.color=data.health.ready?'#54ddc4':'#ffbc79'
  el('feeds').textContent=Object.entries(data.status).map(([k,v])=>k+' · '+v).join(' | ')
  pick.replaceChildren(...Object.keys(rows).map(k=>new Option(k,k)))
  if(rows[old])pick.value=old
  el('form').hidden=!pick.value;draw()
- }catch{el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
+ }catch{el('ops').textContent='Operations unavailable';el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
 }
 el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await fetch('/note',{method:'POST',headers:{'X-Journal':'1'},body:JSON.stringify({key:pick.value,body:b.value})});if(r.ok){b.value='';refresh()}else alert('Note was not saved')}
 async function updateTicker(){

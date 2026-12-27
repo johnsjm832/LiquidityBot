@@ -57,9 +57,12 @@ def protect(row, stamp, bid, book):
 
 def distribution(values):
     if not values:
-        return dict(n=0,median=None,p95=None)
-    return dict(n=len(values),median=round(median(values),3),
-                p95=round(sorted(values)[ceil(.95*len(values))-1],3))
+        return dict(n=0,median=None,p95=None,p99=None)
+    ordered = sorted(values)
+    n = len(ordered)
+    return dict(n=n,median=round(median(ordered),3),
+                p95=round(ordered[ceil(.95*n)-1],3),
+                p99=round(ordered[ceil(.99*n)-1],3))
 
 
 def diagnostics(db, now, records, book):

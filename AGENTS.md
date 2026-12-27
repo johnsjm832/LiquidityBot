@@ -5,6 +5,7 @@ Read STATUS.md first. Active Coinbase research covers BTC, ETH, SOL, TAO and ZEC
 | Task | Entry point |
 | --- | --- |
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
+| Isolated historical comparisons and Railway forks | research_lab/README.md, research_lab/compare.py, research_lab/test_compare.py, .railway/railway.ts |
 | Production observability and alert thresholds | telemetry.py, test_telemetry.py, service.py, dashboard.html |
 | Streaming OHLCV, timing, matched fills, Build 20 | live_bars.py, timing.py, test_timing.py, paper.py |
 | TAO lag study on Binance proxy | cycles.py |
@@ -45,4 +46,4 @@ Reporting is read-only. Cite the branch, commit, observation time and data windo
 
 Keep research independent of brokers. Do not add order submission or deployment as part of data research.
 
-For each development increment, implement and test on a separate branch. Review the proposed diff, confirm the remote files match the tested versions and merge only the reviewed commit. Verify the merge on main. Record new hypotheses separately from fixed controls.
+For each development increment, implement and test on a separate branch. Before each commit, review the proposed diff twice. Check correctness and isolation first, then reproducibility and regressions. Repeat both reviews after edits. Confirm the remote files match the tested versions and merge only the reviewed commit. Verify the merge on main. Record new hypotheses separately from fixed controls.

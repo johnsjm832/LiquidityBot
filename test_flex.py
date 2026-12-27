@@ -36,6 +36,8 @@ class Adaptive(unittest.TestCase):
         p.step(self.db,T+1,BOOK)
         self.assertEqual(self.row()['state'],'waiting')
         self.assertEqual(self.row()['rule'],'reclaim')
+        self.assertEqual(self.row()['signal_version'],flex.TAO_VERSION)
+        self.assertNotIn('signal_version',p.records(self.db,'pair=?',(BTC,),BOOK)[0])
         self.assertEqual(self.row()['adjustment'],0)
         quote(self.db,TAO,T+6,98)
         p.step(self.db,T+7,BOOK)
@@ -106,10 +108,25 @@ class Adaptive(unittest.TestCase):
         p.enter(self.db,row,(T,T-.1,100,100.02),T,BOOK)
         self.assertEqual(row['state'],'limited upside')
 
+    def test_legacy_history_separated(self):
+        with self.db:
+            for i in range(20):
+                p.save(self.db,dict(bar=T-900*(i+1),pair=TAO,state='closed',rule='reclaim',
+                                    regime='range',volatility='expanding',out=T-10-i*900,
+                                    gap=False,net=-10,planned=10),BOOK)
+        p.step(self.db,T+1,BOOK)
+        row = p.records(self.db,'bar=? AND pair=?',(T,TAO),BOOK)[0]
+        self.assertEqual((row['prior_n'],row['adjustment']),(0,0))
+        report = p.report(self.db,'build=19&pair=TAO-USD',T+1,T)
+        self.assertEqual({s['signal_version']:(s['n'],s['net']) for s in report['stats']
+                          if s['pair']==TAO}, {flex.TAO_VERSION:(0,0),'legacy':(20,-200)})
+        self.assertTrue(all('signal_version' not in r for r in report['trades']))
+
     def test_actual_history_filter(self):
         with self.db:
             for i in range(22):
                 p.save(self.db,dict(bar=T-900*(i+1), pair=TAO, state='closed', rule='reclaim',
+                                    signal_version=flex.TAO_VERSION,
                                     regime='range', volatility='expanding', out=T+10 if i==0 else T-i*900,
                                     gap=i==1, net=-10, planned=10),BOOK)
         p.step(self.db,T+1,BOOK)

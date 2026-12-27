@@ -6,6 +6,7 @@ body{margin:3vh auto}select,button,input{background:#1c3749;color:white;border:1
 <div style="overflow:auto"><table><thead><tr><th>Pair</th><th>Last</th><th>Bid</th><th>Ask</th><th>Spread (bp)</th></tr></thead><tbody id="markets"></tbody></table></div>
 <p id="quote">Connecting…</p><p id="coverage"></p>
 <p id="ops" role="status">Checking operations…</p>
+<details><summary>Deployment check</summary><p id="startup">Waiting for the first full minute…</p></details>
 <!--paper-->
 <h2>BTC morning benchmark</h2><p>09:30–12:00 New York · Closed minutes · Historical equity sessions remain available</p>
 <b id="health" role="status">Checking collector…</b><p id="feeds"></p><select id="pick" aria-label="Session"></select>
@@ -62,6 +63,12 @@ async function refresh(){
  el('coverage').textContent='1-minute candles in last 24h / 1,440 · '+Object.entries(data.coverage).map(([k,v])=>k+' '+v.minutes).join(' · ')
  const ops=data.ops, fresh=ops && !ops.error && Date.now()/1000-ops.at<150
  const warnings=fresh?ops.alerts:[]
+ const check=ops?.startup
+ el('startup').textContent=!fresh?'Current status unavailable':!check?'Waiting for the first full minute…':
+  [check.commit,check.status+' at '+new Date(check.at*1000).toLocaleString(),
+   (check.stream_total-check.stream_missing.length)+'/'+check.stream_total+' stream audits',
+   (check.decision_total-check.decision_missing.length)+'/'+check.decision_total+' Build 20 decisions',
+   ...check.issues,...check.warnings].join(' · ')
  el('ops').style.color=fresh && !warnings.length?'#54ddc4':'#ffbc79'
  el('ops').textContent=!fresh?'Operations unavailable or stale':
   [warnings.length?'Alert · '+warnings.join(' · '):ops.warming?'Waiting for heartbeats':'No active alerts',
@@ -74,7 +81,7 @@ async function refresh(){
  pick.replaceChildren(...Object.keys(rows).map(k=>new Option(k,k)))
  if(rows[old])pick.value=old
  el('form').hidden=!pick.value;draw()
- }catch{el('ops').textContent='Operations unavailable';el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
+ }catch{el('startup').textContent='Check unavailable';el('ops').textContent='Operations unavailable';el('health').textContent='Status unknown';el('feeds').textContent='Refresh failed. Display may be stale.'}
 }
 el('form').onsubmit=async e=>{e.preventDefault();const b=el('body');let r=await fetch('/note',{method:'POST',headers:{'X-Journal':'1'},body:JSON.stringify({key:pick.value,body:b.value})});if(r.ok){b.value='';refresh()}else alert('Note was not saved')}
 async function updateTicker(){

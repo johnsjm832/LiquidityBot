@@ -1,8 +1,10 @@
 """Exploratory Build 19 signals. Only use bars closed at the decision boundary."""
+from decimal import Decimal
 from statistics import fmean
 from crypto_screen import Candle, BAR, signals
 
 TAO = 'TAO-USD'
+TAO_VERSION = 'reclaim-decimal-1'
 RULES = {'BTC-USD': ('sweep','retest','momentum'),
          'ETH-USD': ('retest','momentum','sweep'),
          'SOL-USD': ('momentum','retest','sweep'), TAO: ('reclaim',)}
@@ -30,11 +32,15 @@ def frames(db, pair, bar):
 
 def reclaim(bars):
     # Revisit a prior low after an intervening bounce, then close back above it.
-    base = min(b.l for b in bars[:4])
-    width = fmean(b.h-b.l for b in bars[:-1])
+    # Compare decimal prices at both inclusive boundaries without a tolerance.
+    def price(x):
+        return Decimal(str(x))
+
+    base = min(price(b.l) for b in bars[:4])
+    width = sum(price(b.h)-price(b.l) for b in bars[:-1]) / 5
     last = bars[-1]
-    return (width > 0 and bars[-2].h >= base + width and
-            last.l <= base + .25*width and last.c > base and last.c > last.o)
+    return (width > 0 and price(bars[-2].h) >= base + width and
+            price(last.l) <= base + width/4 and price(last.c) > base and last.c > last.o)
 
 
 def evaluate(pair, frameset, regime, trend, change, benchmark, prior):
@@ -44,7 +50,7 @@ def evaluate(pair, frameset, regime, trend, change, benchmark, prior):
     ratio = sum(widths[-2:])*2 / (sum(widths[:-2]) or 1e-12)
     vol = 'expanding' if ratio>1.3 else 'contracting' if ratio<.7 else 'stable'
     result = dict(volatility=vol, minutes=count, state='no setup')
-    flags = dict(signals(bars), reclaim=reclaim(bars))
+    flags = {'reclaim': reclaim(bars)} if pair == TAO else signals(bars)
     candidates = []
     for rule in RULES[pair]:
         if not flags[rule] or distance <= 0:

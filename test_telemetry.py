@@ -101,8 +101,65 @@ class Telemetry(unittest.TestCase):
                         paper.save(self.db,dict(bar=bar,pair=pair,version=timing.VERSION,state='no setup',
                                                 seen=bar+.45,regime='range'),book)
         with patch('telemetry.shutil.disk_usage',return_value=SimpleNamespace(total=10**8,free=10**8)):
-            self.assertEqual(telemetry.sample(self.app,T+20,T-100)[0]['alerts'],[])
+            health, _ = telemetry.sample(self.app,T+20,T-100)
+            self.assertEqual(health['alerts'],[])
+            self.assertEqual(telemetry.startup(health,T-100)['status'],'healthy')
+            self.assertIsNone(telemetry.startup(dict(health,warming=True),T-100))
             with self.db:
                 self.db.execute("UPDATE paper18 SET payload=json_set(payload,'$.seen',bar+4.2)")
             health,_ = telemetry.sample(self.app,T+40,T-200)
             self.assertEqual(health['alerts'],['Paper worker stale','paper18 p95 near deadline'])
+            output = StringIO()
+            with redirect_stdout(output):
+                telemetry.poll(self.app,T+40,T-200)
+            report = next(e for e in map(json.loads,output.getvalue().splitlines())
+                          if e['event']=='lb_deployment')
+            self.assertEqual((report['level'],report['status'],report['issues']),('warn','degraded',[]))
+            self.assertEqual(report['warnings'],health['alerts'])
+
+    def test_deployment_waits_for_post_start_window_and_emits_once(self):
+        output = StringIO()
+        with redirect_stdout(output), patch.dict('os.environ', RAILWAY_GIT_COMMIT_SHA='a'*40):
+            telemetry.poll(self.app,T-40,T-80)
+            self.assertIsNone(self.app.ops['startup'])
+            telemetry.poll(self.app,T+20,T-80)
+            first = self.app.ops['startup']
+            telemetry.poll(self.app,T+80,T-80)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        reports = [e for e in events if e['event']=='lb_deployment']
+        self.assertEqual(len(reports),1)
+        self.assertEqual((first['commit'],first['status'],first['close']),('a'*12,'degraded',T))
+        self.assertEqual(first['decision_missing'],sorted(timing.COMMON))
+        self.assertEqual(first['stream_missing'],sorted(PRODUCTS))
+        self.assertEqual(self.app.ops['startup'],first)
+        self.assertIn('paper20', [e['evidence'].get('book') for e in events if e['event']=='lb_alert'])
+
+    def test_window_distinguishes_empty_repaired_and_missed(self):
+        with self.db:
+            for pair,status in zip(PRODUCTS,('empty','confirmed','stream','corrected','repaired')):
+                self.db.execute('INSERT INTO minute_audit(stamp,product,status) VALUES(?,?,?)',
+                                (T-60,pair,status))
+            for pair in timing.COMMON:
+                r = dict(pair=pair,bar=T,state='data gap',version=timing.VERSION)
+                if pair!=BTC:
+                    r.update(regime='range',state='no setup')
+                paper.save(self.db,r,'paper20')
+        w = telemetry.window(self.db,T+20)
+        self.assertEqual(w['decision_missing'],[BTC])
+        self.assertEqual(w['stream_missing'],[PRODUCTS[-1]])
+        self.assertEqual(telemetry.window(self.db,T+14)['close'],T-60)
+
+    def test_alert_evidence_and_read_failure(self):
+        self.app.ws_beats[BTC]=T-110
+        output = StringIO()
+        with redirect_stdout(output):
+            telemetry.poll(self.app,T+20,T-200)
+            self.app.db += '.missing'
+            telemetry.poll(self.app,T+80,T-200)
+        alerts = {e['issue']:e['evidence'] for e in map(json.loads,output.getvalue().splitlines())
+                  if e['event']=='lb_alert'}
+        self.assertEqual(alerts['WebSocket heartbeat stale']['stale_pairs'],[BTC])
+        self.assertEqual(alerts['Telemetry unavailable'],{'error':'FileNotFoundError'})
+        self.assertEqual(alerts[BTC+' stream gaps']['unaudited'],15)
+        self.assertNotIn(self.app.db,output.getvalue())
+        self.assertIsNotNone(self.app.ops['startup'])

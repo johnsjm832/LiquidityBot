@@ -15,13 +15,14 @@ import timing
 
 def decisions(db, now, book):
     """One hour of due pair windows. Count every bar/pair once, even on retries."""
-    interval = 60 if book == 'paper20' else paper.BAR
-    pairs = {'paper18': paper.PRODUCTS, 'paper19': flex.RULES, 'paper20': timing.COMMON}[book]
+    interval = paper.interval(book)
+    pairs = {'paper18': paper.PRODUCTS, 'paper19': flex.RULES}.get(book,timing.COMMON)
     end = int((now - paper.GRACE) // interval) * interval
     rows = [r for r in paper.records(db, 'bar>? AND bar<=?', (end-3600, end), book)
             if r.get('version') == timing.VERSION and r['pair'] in pairs]
     times = timing.distribution([(r['seen']-r['bar'])*1000 for r in rows if 'regime' in r])
-    return dict(event='lb_latency', book=book, samples=times['n'], median_ms=times['median'],
+    waits = [r['seen']-r['bar'] for r in rows if r['state']=='missed window' and 'seen' in r]
+    return dict(event='lb_latency', max_missed_delay_s=round(max(waits),3) if waits else None, book=book, samples=times['n'], median_ms=times['median'],
                 p95_ms=times['p95'], p99_ms=times['p99'],
                 missed=sum(r['state']=='missed window' for r in rows),
                 data_gaps=sum(r['state']=='data gap' for r in rows),
@@ -104,6 +105,16 @@ def sample(app, now, started):
 
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
         books = [decisions(db, now, b) for b in paper.BOOKS]
+        research = []
+        if hasattr(app,'research_beat'):
+            for book in paper.challengers.BOOKS:
+                metric = decisions(db,now,book)
+                metric['worker_age_s'] = max(0,int(now-app.research_beat.get(book,started)))
+                research.append(metric)
+                if metric['worker_age_s'] > 30:
+                    alerts.append(book+' worker stale')
+            if now-started>150 and now-app.research_beat.get('marks',started)>150:
+                alerts.append('Benchmark sampling stale')
         feeds = list(candles(db, now))
         check = window(db, now)
     for b in books:
@@ -120,7 +131,7 @@ def sample(app, now, started):
                 ws_age_s=age, stale_pairs=[p for p,a in ages.items() if a>=90],
                 paper_age_s=int(max(0, now-(app.paper_beat['at'] or started))),
                 collector_age_s=int(max(0, now-app.heartbeat['at'])),
-                window=check), books+feeds
+                window=check), books+research+feeds
 
 
 def emit(event, level='info', **fields):

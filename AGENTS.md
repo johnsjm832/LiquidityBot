@@ -7,7 +7,7 @@ Read STATUS.md first. Active Coinbase research covers BTC, ETH, SOL, TAO and ZEC
 | QQQ independent evaluation | holdout.py, holdout_pins.json, holdout_results.json, test_holdout.py |
 | Isolated historical comparisons and Railway forks | research_lab/README.md, research_lab/compare.py, research_lab/test_compare.py, .railway/railway.ts |
 | Production observability and alert thresholds | telemetry.py, test_telemetry.py, service.py, dashboard.html |
-| Forward challengers | trial24.py, challengers.py, test_challengers.py, paper.py, paper.html, FORWARD.md |
+| Forward challengers | benchmark25.py, test_benchmark25.py, trial24.py, challengers.py, test_challengers.py, paper.py, paper.html, FORWARD.md |
 | Streaming OHLCV, timing, matched fills, Build 20 | live_bars.py, timing.py, test_timing.py, paper.py |
 | TAO lag study on Binance proxy | cycles.py |
 | Adaptive paper rules and TAO diagnostic | flex.py, test_flex.py, tao_study.py |

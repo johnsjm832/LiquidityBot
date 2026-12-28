@@ -2,6 +2,10 @@
 
 Coinbase spot research for BTC, ETH, SOL, TAO and ZEC. Equity research is paused. Start with Python 3.11+ and IANA time zone data. No broker execution or autonomous promotion. See [current evidence](STATUS.md) for limitations.
 
+## Builds 21–25 · Forward comparisons
+
+See [the experiment protocol](FORWARD.md). Use the authenticated Crypto paper trading selector for 21 (costs), 22 (regime), 23 (confirmed), 23raw and 23hour. The same identifiers work with GET /paper?build=23. Build 24 displays paired exit alternatives under each challenger, and 25 scores 20 and the challengers in a common window. Neither comparison opens additional positions. No settings, credentials or separate services are required. Existing 18–20 rows remain in place. Worker ages and decision coverage appear in lb_latency. A fresh deployment can show incomplete windows until the next complete signal clock. All results remain simulated.
+
 ## Phase 3 · Automatic diagnostics
 
 After the first fully observed minute following each process start, the read-only worker emits one `lb_deployment` report. This requires a readable journal and completion of heartbeat warm-up. Find the latest report under Deployment check on the authenticated dashboard or in Railway logs. Check the deployment label and short commit, the five stream audits, the three Build 20 decisions, and any active warnings. A valid quiet minute counts as an audit. An archive repair cannot prove that the stream was complete.

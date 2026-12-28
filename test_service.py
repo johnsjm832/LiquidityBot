@@ -54,6 +54,14 @@ class JournalTest(unittest.TestCase):
                             sample=json.loads(call('/paper?build=20')[1])
                             self.assertEqual(sample['pairs'],['BTC-USD','ETH-USD','SOL-USD'])
                             self.assertEqual(sample['timing']['decision']['n'],0)
+                            for build in ('21','22','23','23raw','23hour'):
+                                url = '/paper?build='+build
+                                self.assertEqual(call(url,False)[0],401)
+                                self.assertEqual(call(url+'&pair=TAO-USD')[0],400)
+                                result = json.loads(call(url)[1])
+                                self.assertEqual(result['build'],'paper'+build)
+                                self.assertEqual(len(result['trials']),6)
+                                self.assertIsNone(result['score'])
                             self.assertEqual(call('/paper?build=19',False)[0],401)
                             self.assertEqual(call('/paper?build=19&pair=ZEC-USD')[0],400)
                             current=json.loads(call('/paper?build=19&pair=TAO-USD')[1])

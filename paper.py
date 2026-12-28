@@ -5,6 +5,7 @@ import time
 from decimal import Decimal as D
 from urllib.parse import parse_qs
 
+import benchmark25
 import challengers
 import flex
 import live_bars
@@ -34,6 +35,7 @@ def interval(book):
 def init_paper(db):
     with db:
         trial24.init(db)
+        benchmark25.init(db)
         for book in BOOKS + challengers.BOOKS:
             db.execute(f'''CREATE TABLE IF NOT EXISTS {book} (
             bar INTEGER, pair TEXT, state TEXT, payload TEXT, closed_at REAL, PRIMARY KEY(bar,pair))''')
@@ -142,7 +144,7 @@ def enter(db, row, quote, now, book='paper18'):
     row.update(state='open', at=stamp, entry_exchange=exchange, exchange=exchange, entry_bid=bid,
                last=stamp, bid=bid, gap=False)
     if book == 'paper20' or book in challengers.BOOKS:
-        row.update(mfe=0., mae=(bid-ask)*row['units'])
+        row.update(quote_count=1, mfe=0., mae=(bid-ask)*row['units'])
     if book in challengers.BOOKS:
         trial24.start(db, row, book)
 
@@ -174,6 +176,8 @@ def advance(db, row, now, book='paper18'):
                 continue
             row.update(gap=row['gap'] or stamp-row['last'] > TTL,
                        bid=bid, last=stamp, exchange=exchange)
+            if 'quote_count' in row:
+                row['quote_count'] += 1
             if 'mfe' in row:
                 mark = (bid-row['entry'])*row['units']
                 row.update(mfe=max(row['mfe'], mark), mae=min(row['mae'], mark))
@@ -214,8 +218,10 @@ def step(db, now=None, book='paper18'):
     if book not in BOOKS + challengers.BOOKS:
         raise ValueError('unknown book')
     products = timing.COMMON if book in challengers.BOOKS or book == 'paper20' else tuple(flex.RULES) if book=='paper19' else PRODUCTS
+    requested = time.monotonic()
     with db:
         db.execute('BEGIN IMMEDIATE')
+        lock_ms = round((time.monotonic()-requested)*1000, 2)
         live = now is None
         if live:
             now = time.time()
@@ -296,6 +302,12 @@ def step(db, now=None, book='paper18'):
             if book == 'paper19' and pair == flex.TAO:
                 row['signal_version'] = flex.TAO_VERSION
             row['version'] = timing.VERSION
+            if live and row['state'] in ('missed window','data gap'):
+                row['lock_ms'] = lock_ms
+                row['cycle_ms'] = round((now-bar)*1000)
+                print('Decision skipped', book, pair, bar, row['state'],
+                      'cycle_ms', row['cycle_ms'], 'lock_ms', lock_ms,
+                      'decision_ms', round((row['seen']-bar)*1000), flush=True)
             save(db, row, book)
             changed = True
         return changed
@@ -338,6 +350,7 @@ def research_cycle(db, beat, now=None):
                 print(book, 'decisions', bar, flush=True)
         beat[book] = stamp
     trial24.follow(db, stamp, quote_rows, TTL)
+    benchmark25.capture(db, stamp, beat, records, ('paper20',) + challengers.BOOKS)
     if stamp - beat.get('cleaned', 0) >= 300:
         with db:
             for book in challengers.BOOKS:
@@ -377,6 +390,8 @@ def report(db, query, now, beat, research_beat=None):
     rows = records(db, "state IN ('open','closed') ORDER BY bar DESC,pair",book=book)
     trades = [r for r in rows if r['pair'] == pair][:100]
     chosen = next((r for r in trades if str(r['bar']) == params.get('bar', [''])[0]), None)
+    if params.get('tape') == ['1']:
+        return benchmark25.tape(db, chosen, float(params.get('after',['0'])[0]))
     stats = []
     for p in rules:
         for rule in rules[p]:
@@ -394,7 +409,10 @@ def report(db, query, now, beat, research_beat=None):
     candles = db.execute('''SELECT stamp,o,h,l,c FROM crypto_minutes WHERE product=?
         AND stamp>=? AND stamp<? ORDER BY stamp LIMIT 180''', (pair, start, end)).fetchall()
     trials = trial24.comparisons(db, book, rows, trades) if book in challengers.BOOKS else []
-    return dict(trials=trials, timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, period=period, beat=beat, pairs=list(rules),build=book, latest=latest,
+    cohort = ('paper20',) + challengers.BOOKS
+    score = (benchmark25.report(db, book, now, records, cohort, float(POLICY.btc_bps/10000))
+             if book in cohort else None)
+    return dict(score=score, trials=trials, timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, period=period, beat=beat, pairs=list(rules),build=book, latest=latest,
                 exposure=float(POLICY.capital*POLICY.portfolio-room), remaining=max(0,float(left)),
                 positions=[r for r in rows if r['state']=='open'], stats=stats,
                 trades=trades, candles=candles, start=start, end=end, pair=pair)

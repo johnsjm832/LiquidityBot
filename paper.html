@@ -52,6 +52,15 @@
 <div class="scroll"><table><thead><tr><th>Pair</th><th>Matched</th><th>18 net</th><th>19 net</th></tr></thead><tbody id="psCompare"></tbody></table></div>
 <p>Only trades closed in both portfolios from the same pair and signal window, without flagged gaps. Different entry prices are possible. The comparison excludes unmatched trades.</p>
 <p id="psCost"></p></details>
+<details id="psScore" open><summary>Build 25 · Forward comparison</summary>
+<p id="psWindow"></p>
+<div class="scroll"><table><thead><tr><th>Build</th><th>Closed</th><th>Open</th><th>Gaps</th><th>Gross</th><th>Fees</th><th>Net</th><th>Net / trade</th><th>Profit factor</th><th>Drawdown</th><th>2× fees</th></tr></thead><tbody id="psPortfolios"></tbody></table></div>
+<p>USD · Gross includes spread. Drawdown measures realized losses from the running peak. Each simulated portfolio has its own capital. Gaps are included.</p>
+<p id="psPeriod"></p><p id="psPassive"></p>
+<p id="psRandom"></p>
+<p>Two-hour ask-to-bid returns use the same quote sampling for actual entry minutes and random earlier days matched by asset, UTC minute and BTC trend. These can overlap and ignore stops. Passive returns use the full common quote window.</p>
+<p id="psReasons"></p>
+</details>
 <details id="psTrials" open><summary>Build 24 · Same entries, different exits</summary>
 <div class="scroll"><table><thead><tr><th>Exit</th><th>Pairs</th><th>Pending</th><th>Gaps</th><th>Original net</th><th>Alternative net</th><th>Change</th></tr></thead><tbody id="psArms"></tbody></table></div>
 <p>All markets since launch. Each row uses its own completed pairs without quote gaps. Alternatives can overlap and use no additional portfolio capital.</p>
@@ -122,7 +131,30 @@
   chart.onpointermove=e=>{const t=start+(e.offsetX-5)/width*(end-start);hover(a.find(b=>b[0]<=t&&b[0]+60>t))}
   hover(a.at(-1))
  }
+ function score(s,book){
+  const enabled=book.startsWith('paper2')
+  $('Score').hidden=!enabled
+  if(!enabled)return
+  $('Window').textContent=s?'Entry windows · '+utc(s.start)+' to '+utc(s.end)+' UTC · Last 28 days or since launch':'Waiting for first full forward minute'
+  $('Portfolios').replaceChildren()
+  for(const id of ['Period','Passive','Random','Reasons'])$(id).textContent=''
+  if(!s)return
+  for(const p of s.portfolios){
+   const tr=document.createElement('tr')
+   if(p.book===book)tr.style.color='#67e3c6'
+   for(const v of [p.book.slice(5),p.n,p.open,p.gaps,...[p.gross,p.fees,p.net,p.expectancy].map(x=>p.n?money(x):'—'),p.factor==null?'—':fmt(p.factor),p.n?money(p.drawdown):'—',p.n?money(p.stressed):'—'])tr.insertCell().textContent=v
+   $('Portfolios').append(tr)
+  }
+  const period=r=>r.n?money(r.net)+' on '+r.n+' closes':'no closes'
+  $('Period').textContent='Selected portfolio · Latest 14 days '+period(s.recent)+' · Prior 14 days '+period(s.history)
+  const p=s.passive
+  $('Passive').textContent=p?'Equal-weight passive '+fmt(p.bp/100)+'% · '+utc(p.start)+' to '+utc(p.end)+' UTC · '+Object.entries(p.pairs).map(([k,v])=>k+' '+fmt(v/100)+'%').join(' · '):'Passive · Waiting for two common observations'
+  const m=s.matched
+  $('Random').textContent=(m.n?'2h net · Entries '+fmt(m.signal)+' bp · Random '+fmt(m.random)+' bp · Difference '+fmt(m.signal-m.random)+' bp':'2h comparison pending')+' · '+m.n+' matched · '+m.prior_days+' eligible prior observations · '+m.pending+' pending · '+m.missing+' missing · '+m.unmatched+' without prior match'
+  $('Reasons').textContent='Last 24h · '+(Object.entries(s.statuses).map(([k,v])=>k+' '+v).join(' · ')||'no decisions yet')
+ }
  function render(d){
+  score(d.score,d.build)
   data=d
   const stale=!d.beat||d.now-d.beat>30
   $('Status').className=stale?'warn':''

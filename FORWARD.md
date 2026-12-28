@@ -9,3 +9,7 @@ Repeat 20 with one extra eligibility test at the first valid quote. Require one 
 ## 22 · Regime selection
 
 Keep 21's screen, sizing and exits. Use each asset's and BTC's existing one-hour trend classification on completed quarter hours. Reject falling markets. Breakouts and retests require both trends up. A five-minute sweep requires a local range with greater mean candle width over the latest four quarters than the preceding two, with nonzero prior width. Preserve clock priority. A rejected setup cannot fall through to a faster one. Compare against 21. This tests a fixed hypothesis, without adapting thresholds to results.
+
+## 23 · Separate breakout portfolios
+
+All three run Build 21's cost test and BTC downtrend veto. Compare a 15-minute breakout alone (23raw), the same rule with both rolling one-hour trends up (23), and an independent hourly breakout (23hour). Each requires six complete UTC-aligned bars of positive-volume minutes. The final close must exceed all five prior highs and final volume must exceed their mean. Confirmation uses four completed 15-minute bars ending at the decision, including the signal. Both distant and recent missing minutes block hourly signals. Each portfolio uses a two-hour maximum hold with the same 2R target and fee-floor stop as 20. These are forward hypotheses. Previously explored dates cannot validate them.

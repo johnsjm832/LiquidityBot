@@ -1,7 +1,8 @@
 """Forward-only hypotheses. Each book has independent exposure and risk."""
 from decimal import Decimal as D
 
-BOOKS = ('paper21', 'paper22')
+HIGHER = {'paper23': 900, 'paper23raw': 900, 'paper23hour': 3600}
+BOOKS = ('paper21', 'paper22', *HIGHER)
 
 
 def clears_costs(row, bid, ask, rate):
@@ -35,3 +36,21 @@ def route(row, bars):
             row['state'] = 'needs expanding range'
     elif row['btc'] != 'up' or row['regime'] != 'up':
         row['state'] = 'needs joint uptrend'
+
+
+def name(book):
+    return '1h breakout' if HIGHER[book] == 3600 else '15m breakout'
+
+
+def breakout(row, bars, book):
+    current = bars[-1]
+    prior = bars[:-1]
+    if current.c <= max(b.h for b in prior) or current.v <= sum(b.v for b in prior)/5:
+        return
+    row.update(rule=name(book), distance=sum(b.h-b.l for b in bars)/6, hold=7200)
+    if row['btc'] == 'down':
+        row['state'] = 'BTC down'
+    elif book == 'paper23' and (row['btc'] != 'up' or row['regime'] != 'up'):
+        row['state'] = 'needs joint uptrend'
+    else:
+        row['state'] = 'waiting'

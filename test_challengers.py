@@ -72,3 +72,38 @@ class Forward(unittest.TestCase):
         for book, expected in [('paper21','waiting'),('paper22','needs joint uptrend')]:
             r = paper.records(self.db,'pair=?',(BTC,),book)[0]
             self.assertEqual((r['rule'],r['state']),('1m breakout',expected))
+
+    def test_confirmation_and_independent_clocks(self):
+        with self.db:
+            self.db.execute("UPDATE crypto_minutes SET h=102,c=101.5,v=20 WHERE product=? AND stamp=?", (BTC,T-60))
+            self.db.execute("INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)",(T,BTC,90,150,50,90,500))
+        for book, expected in [('paper23','needs joint uptrend'),('paper23raw','waiting'),('paper23hour','data gap')]:
+            paper.step(self.db, T+1, book)
+            paper.step(self.db, T+6, book)
+            r = paper.records(self.db,'pair=?',(BTC,),book)[0]
+            self.assertEqual(r['state'], expected)
+        with self.db:
+            self.db.executemany("INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)",
+                                [(T-i*60,BTC,100,101,99,100,1) for i in range(91,361)])
+        frames = paper.higher_bars(self.db,BTC,T,'paper23hour')
+        self.assertEqual(len(frames),6)
+        self.assertEqual(frames[-1].c,101.5)
+        r = dict(btc='range',regime='range')
+        challengers.breakout(r,frames,'paper23hour')
+        self.assertEqual((r['rule'],r['state'],r['hold']),('1h breakout','waiting',7200))
+        with self.db:
+            self.db.execute('UPDATE crypto_minutes SET v=0 WHERE stamp=? AND product=?',(T-360*60,BTC))
+        self.assertFalse(paper.higher_bars(self.db,BTC,T,'paper23hour'))
+
+    def test_confirmed_trade_and_report(self):
+        with self.db:
+            self.db.execute("UPDATE crypto_minutes SET h=105,c=104,v=20 WHERE product=? AND stamp=?", (BTC,T-60))
+        paper.research_cycle(self.db,{},T+1)
+        quote(self.db,BTC,T+2,104)
+        paper.research_cycle(self.db,{},T+3)
+        for book in ('paper23','paper23raw'):
+            trade = paper.records(self.db,"state='open'",book=book)[0]
+            self.assertEqual((trade['rule'],trade['hold']), ('15m breakout',7200))
+        info = paper.report(self.db,'build=23',T+65,0,{'paper23':T+64})
+        self.assertEqual((info['period'],info['bar'],len(info['positions'])),(900,T,1))
+        self.assertEqual({x['rule'] for x in info['stats']},{'15m breakout'})

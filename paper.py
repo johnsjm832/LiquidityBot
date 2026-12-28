@@ -25,6 +25,8 @@ HOLD = 3600
 
 
 def interval(book):
+    if book in challengers.HIGHER:
+        return challengers.HIGHER[book]
     return 60 if book == 'paper20' or book in challengers.BOOKS else BAR
 
 
@@ -184,10 +186,21 @@ def advance(db, row, now, book='paper18'):
     save(db, row, book)
 
 
+def higher_bars(db, pair, bar, book):
+    size = interval(book) // 60
+    start = bar - 6 * size * 60
+    rows = db.execute("""SELECT stamp,o,h,l,c,v FROM crypto_minutes
+        WHERE stamp>=? AND stamp<? AND product=? AND v>0 ORDER BY stamp""",
+        (start,bar,pair)).fetchall()
+    if len(rows) != 6 * size or any(r[0] != start + i*60 for i,r in enumerate(rows)):
+        return []
+    return [flex.aggregate(rows[i:i+size]) for i in range(0,len(rows),size)]
+
+
 def step(db, now=None, book='paper18'):
     if book not in BOOKS + challengers.BOOKS:
         raise ValueError('unknown book')
-    products = timing.COMMON if interval(book)==60 else tuple(flex.RULES) if book=='paper19' else PRODUCTS
+    products = timing.COMMON if book in challengers.BOOKS or book == 'paper20' else tuple(flex.RULES) if book=='paper19' else PRODUCTS
     with db:
         db.execute('BEGIN IMMEDIATE')
         live = now is None
@@ -214,7 +227,10 @@ def step(db, now=None, book='paper18'):
             if pair in existing:
                 continue
             frames = flex.frames(db,pair,bar) if book=='paper19' else None
-            if book=='paper19':
+            if book in challengers.HIGHER:
+                frames = higher_bars(db, pair, bar, book)
+                bars = history(db, pair, bar) if frames else []
+            elif book=='paper19':
                 bars = frames[0] if frames else []
                 if pair==flex.TAO and db.execute(
                     "SELECT 1 FROM minute_audit WHERE product=? AND stamp>=? AND stamp<? AND status='gap'",
@@ -227,7 +243,11 @@ def step(db, now=None, book='paper18'):
             elif not bars or not btc:
                 continue
             else:
-                if interval(book)==60:
+                if book in challengers.HIGHER:
+                    row = dict(pair=pair, bar=bar, seen=now, regime=context(bars)[0],
+                               btc=context(btc)[0], state='no setup')
+                    challengers.breakout(row, frames, book)
+                elif interval(book)==60:
                     trend,_ = context(btc)
                     row = dict(pair=pair,bar=bar,seen=now,regime=context(bars)[0],btc=trend,
                                **timing.candidate(db,pair,bar,trend))
@@ -327,7 +347,10 @@ def report(db, query, now, beat, research_beat=None):
         raise ValueError('unknown book')
     if book in challengers.BOOKS:
         beat = (research_beat or {}).get(book, 0)
-    rules = timing.RULES if interval(book)==60 else RULES if book=='paper18' else flex.RULES
+    if book in challengers.HIGHER:
+        rules = dict.fromkeys(timing.COMMON, (challengers.name(book),))
+    else:
+        rules = timing.RULES if interval(book)==60 else RULES if book=='paper18' else flex.RULES
     if pair not in rules:
         raise ValueError('pair')
     period = interval(book)
@@ -354,7 +377,7 @@ def report(db, query, now, beat, research_beat=None):
     end = min(int(now), int(chosen.get('out', now))+900) if chosen else int(now)
     candles = db.execute('''SELECT stamp,o,h,l,c FROM crypto_minutes WHERE product=?
         AND stamp>=? AND stamp<? ORDER BY stamp LIMIT 180''', (pair, start, end)).fetchall()
-    return dict(timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, beat=beat, pairs=list(rules),build=book, latest=latest,
+    return dict(timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, period=period, beat=beat, pairs=list(rules),build=book, latest=latest,
                 exposure=float(POLICY.capital*POLICY.portfolio-room), remaining=max(0,float(left)),
                 positions=[r for r in rows if r['state']=='open'], stats=stats,
                 trades=trades, candles=candles, start=start, end=end, pair=pair)

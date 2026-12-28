@@ -65,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == '/paper':
             try:
                 with closing(sqlite3.connect(self.server.db)) as db:
-                    info = paper.report(db, query, time.time(), self.server.paper_beat['at'])
+                    info = paper.report(db, query, time.time(), self.server.paper_beat['at'], self.server.research_beat)
                 return self.reply(200, json.dumps(info, allow_nan=False).encode())
             except ValueError:
                 return self.reply(400)
@@ -143,6 +143,7 @@ def server(port,path,password):
     app.db, app.status = path, {}
     app.ops = None
     app.ws_beats = {}
+    app.research_beat = {}
     app.paper_beat = {'at':0}
     app.heartbeat = {'at':int(time.time())}
     app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
@@ -164,6 +165,7 @@ if __name__=='__main__':
         threading.Thread(target=stream,args=(app.db,app.tickers,app.ws_beats),daemon=True).start()
         threading.Thread(target=archive,args=(app.db,),daemon=True).start()
         threading.Thread(target=paper.run,args=(app.db,app.paper_beat),daemon=True).start()
+        threading.Thread(target=paper.run_research,args=(app.db,app.research_beat),daemon=True).start()
         threading.Thread(target=telemetry.watch,args=(app,),daemon=True).start()
         print('Authenticated journal ready')
         app.serve_forever()

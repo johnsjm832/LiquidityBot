@@ -9,6 +9,7 @@ import challengers
 import flex
 import live_bars
 import timing
+import trial24
 from btc_stream import PRODUCTS as LIVE
 from crypto_screen import BAR, DAY, Candle, signals
 from engine import Policy, Signal, allocate
@@ -32,6 +33,7 @@ def interval(book):
 
 def init_paper(db):
     with db:
+        trial24.init(db)
         for book in BOOKS + challengers.BOOKS:
             db.execute(f'''CREATE TABLE IF NOT EXISTS {book} (
             bar INTEGER, pair TEXT, state TEXT, payload TEXT, closed_at REAL, PRIMARY KEY(bar,pair))''')
@@ -139,17 +141,25 @@ def enter(db, row, quote, now, book='paper18'):
     row.update({k:float(v) for k,v in order.items()})
     row.update(state='open', at=stamp, entry_exchange=exchange, exchange=exchange, entry_bid=bid,
                last=stamp, bid=bid, gap=False)
+    if book == 'paper20' or book in challengers.BOOKS:
+        row.update(mfe=0., mae=(bid-ask)*row['units'])
+    if book in challengers.BOOKS:
+        trial24.start(db, row, book)
 
 
-def advance(db, row, now, book='paper18'):
-    start = row.get('last', row['seen'])
+def quote_rows(db, pair, start, now):
     # Hot buffer includes intra-bucket crosses. Older recovery uses sampled quotes.
-    quotes = db.execute("""SELECT received,exchange,bid,ask FROM fast_quotes
+    return db.execute("""SELECT received,exchange,bid,ask FROM fast_quotes
         WHERE received>? AND received<=? AND product=? AND received-exchange BETWEEN 0 AND 5
         UNION SELECT received,exchange,bid,ask FROM crypto_quotes
         WHERE bucket>=? AND bucket<=? AND product=? AND received>? AND received<=?
         AND received-exchange BETWEEN 0 AND 5 ORDER BY received""",
-        (start,now,row['pair'],int(start)//5*5,int(now),row['pair'],start,now))
+        (start,now,pair,int(start)//5*5,int(now),pair,start,now))
+
+
+def advance(db, row, now, book='paper18'):
+    start = row.get('last', row['seen'])
+    quotes = quote_rows(db, row['pair'], start, now)
     if row['state'] == 'waiting':
         if now-row['bar']>ENTRY_LIMIT or row['seen']-row['bar']>=GRACE:
             row['state'] = 'expired'
@@ -164,6 +174,9 @@ def advance(db, row, now, book='paper18'):
                 continue
             row.update(gap=row['gap'] or stamp-row['last'] > TTL,
                        bid=bid, last=stamp, exchange=exchange)
+            if 'mfe' in row:
+                mark = (bid-row['entry'])*row['units']
+                row.update(mfe=max(row['mfe'], mark), mae=min(row['mae'], mark))
             if row.get('version')==timing.VERSION:
                 timing.protect(row,stamp,bid,'paper20' if book in challengers.BOOKS else book)
             if book=='paper19' and bid>=row['entry']+row['distance']:
@@ -267,6 +280,8 @@ def step(db, now=None, book='paper18'):
                     row.update(flex.evaluate(pair,frames,regime,trend,change,benchmark,prior))
                 else:
                     row = decide(pair, bars, btc, bar, now)
+                if book in challengers.BOOKS and row['state'] == 'waiting':
+                    row.update(range15=sum(b.h-b.l for b in bars)/6, support=bars[-1].l)
                 if live:
                     row['seen'] = time.time()
                 if row['seen']-bar>=GRACE:
@@ -322,6 +337,7 @@ def research_cycle(db, beat, now=None):
             if step(db, now, book):
                 print(book, 'decisions', bar, flush=True)
         beat[book] = stamp
+    trial24.follow(db, stamp, quote_rows, TTL)
     if stamp - beat.get('cleaned', 0) >= 300:
         with db:
             for book in challengers.BOOKS:
@@ -377,7 +393,8 @@ def report(db, query, now, beat, research_beat=None):
     end = min(int(now), int(chosen.get('out', now))+900) if chosen else int(now)
     candles = db.execute('''SELECT stamp,o,h,l,c FROM crypto_minutes WHERE product=?
         AND stamp>=? AND stamp<? ORDER BY stamp LIMIT 180''', (pair, start, end)).fetchall()
-    return dict(timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, period=period, beat=beat, pairs=list(rules),build=book, latest=latest,
+    trials = trial24.comparisons(db, book, rows, trades) if book in challengers.BOOKS else []
+    return dict(trials=trials, timing=timing.diagnostics(db,now,records,book),now=now, bar=bar, period=period, beat=beat, pairs=list(rules),build=book, latest=latest,
                 exposure=float(POLICY.capital*POLICY.portfolio-room), remaining=max(0,float(left)),
                 positions=[r for r in rows if r['state']=='open'], stats=stats,
                 trades=trades, candles=candles, start=start, end=end, pair=pair)

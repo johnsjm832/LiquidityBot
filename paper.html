@@ -52,6 +52,10 @@
 <div class="scroll"><table><thead><tr><th>Pair</th><th>Matched</th><th>18 net</th><th>19 net</th></tr></thead><tbody id="psCompare"></tbody></table></div>
 <p>Only trades closed in both portfolios from the same pair and signal window, without flagged gaps. Different entry prices are possible. The comparison excludes unmatched trades.</p>
 <p id="psCost"></p></details>
+<details id="psTrials" open><summary>Build 24 · Same entries, different exits</summary>
+<div class="scroll"><table><thead><tr><th>Exit</th><th>Pairs</th><th>Pending</th><th>Gaps</th><th>Original net</th><th>Alternative net</th><th>Change</th></tr></thead><tbody id="psArms"></tbody></table></div>
+<p>All markets since launch. Each row uses its own completed pairs without quote gaps. Alternatives can overlap and use no additional portfolio capital.</p>
+<p id="psWhatIf"></p></details>
 <details open><summary>Strategy journal</summary>
 <div class="scroll"><table><thead><tr><th>Market</th><th>Setup</th><th>Closed</th><th>Wins</th><th>Gaps</th><th>Net USD</th></tr></thead><tbody id="psStats"></tbody></table></div>
 <p>Select a market to review its latest 100 trades. Gaps count trades with over 60 seconds between observed quotes. Net includes those trades.</p>
@@ -76,6 +80,8 @@
    r.out?'Exit '+utc(r.out)+' · '+r.reason+' · '+money(r.net)+' net':'Open · Last bid '+fmt(r.bid)+' at '+utc(r.last),
    r.units+' units',r.version?'Decision '+(r.seen-r.bar).toFixed(2)+'s · Entry '+(r.at-r.bar).toFixed(2)+'s after close':'',money(r.planned)+' planned risk',r.gap||(!r.out&&data.now-r.last>60)?'Quote gap':''].filter(Boolean).join(' · '):
    'Recent candles · No simulated trade selected. Blank intervals indicate missing or pending candles.'
+  if(r?.mfe!=null)$('Info').textContent+=' · Best / worst bid move before fees '+money(r.mfe)+' / '+money(r.mae)
+  $('WhatIf').textContent=r?.alternatives?'Selected trade · '+Object.entries(r.alternatives).map(([name,a])=>name+' '+(a.out?money(a.net)+(a.gap?' (gap)':''):'pending')).join(' · '):''
   const levels=r?[['Entry',r.entry,'#93bcff'],['Stop',r.stop,'#ff9384'],['Target',r.target,'#54ddc4']]:[]
   if(r?.out)levels.push(['Exit',r.exit,'#ffda86'])
   for(const [name,v,color] of levels){const s=document.createElement('span');s.style.color=color;s.textContent=name+' '+fmt(v);$('Legend').append(s)}
@@ -152,6 +158,12 @@
   menu.replaceChildren(new Option('Current market · Follow open trade','auto'),...d.trades.map(r=>new Option(
    utc(r.at)+' · '+(r.pair==='TAO-USD'?(r.signal_version||'legacy reclaim'):r.rule)+' · '+(r.out?r.reason+' '+money(r.net):'Open'),r.bar)))
   menu.value=selected
+  $('Trials').hidden=!d.trials.length
+  $('Arms').replaceChildren(...d.trials.map(s=>{
+   const tr=document.createElement('tr')
+   for(const v of [s.name,s.n,s.pending,s.gaps,...[s.baseline,s.alternative,s.alternative-s.baseline].map(n=>s.n?money(n):'—')])tr.insertCell().textContent=v
+   return tr
+  }))
   $('Stats').replaceChildren(...d.stats.map(s=>{
    const tr=document.createElement('tr')
    for(const v of [s.pair,s.signal_version==='legacy'?'legacy reclaim':s.signal_version || s.rule,s.n,s.wins,s.gaps,money(s.net)])tr.insertCell().textContent=v

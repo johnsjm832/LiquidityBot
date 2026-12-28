@@ -22,6 +22,7 @@
 <h2>Crypto paper trading</h2>
 <label>Portfolio<select id="psBuild">
 <option value="19">Build 19 · Adaptive · BTC / ETH / SOL / TAO</option>
+<option value="21">Build 21 · Range vs costs · BTC / ETH / SOL</option>
 <option value="20">Build 20 · Independent timeframes · BTC / ETH / SOL</option>
 <option value="18">Build 18 · Control · BTC / ETH / ZEC / SOL</option>
 </select></label><p id="psStatus" role="status">Checking simulation…</p>
@@ -127,9 +128,10 @@
    return tr
   }))
   $('Cost').textContent='Build 19 · BTC / ETH / SOL · Fee-adjusted stop replay after 1R · '+t.armed+' eligible · Change in net '+(t.armed?money(t.difference):'pending')
-  $('Limits').textContent=d.build==='paper20'?'1m / 5m / 15m / 1h · Cost floor after 1R · 15–120 min':flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
+  $('Limits').textContent=['paper20','paper21'].includes(d.build)?'1m / 5m / 15m / 1h · Cost floor after 1R · 15–120 min':flex?'Adaptive targets · Trail after 1R · 30–90 minutes':'2× target · 60 minutes'
   $('Context').textContent=
     [pair,focus?.state||'Awaiting candles',focus?.regime,focus?.volatility,focus?.rule,
+     focus?.hurdle_bp!=null?'Range '+fmt(focus.range_bp)+' bp · Cost hurdle '+fmt(focus.hurdle_bp)+' bp':'',
      focus?.score!=null?'Score '+focus.score+' · '+focus.prior_n+' comparable trades · '+focus.adjustment+' points':'',
      focus?.minutes?focus.minutes+'/90 observed minutes':''].filter(Boolean).join(' · ')
   $('Count').textContent=d.positions.length+' / 2';$('Room').textContent=money(d.exposure)
@@ -138,7 +140,7 @@
   $('Pairs').replaceChildren(...d.pairs.map(p=>{
    const b=document.createElement('button'),s=d.latest[p],open=d.positions.find(v=>v.pair===p)
    b.setAttribute('aria-pressed',p===pair);b.textContent=p
-   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||(d.build==='paper20'?'1 min':'15 min'))]){
+   for(const line of [open?'Open · '+open.rule:s?.state||'Awaiting candles',open&&d.now-open.last>60?'Quote stale':(s?.regime||'—')+' · '+(s?.rule||(['paper20','paper21'].includes(d.build)?'1 min':'15 min'))]){
     const span=document.createElement('span');span.textContent=line;b.append(span)
    }
    b.onclick=()=>{pair=p;selected='auto';refresh()};return b

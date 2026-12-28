@@ -5,6 +5,7 @@ import time
 from decimal import Decimal as D
 from urllib.parse import parse_qs
 
+import challengers
 import flex
 import live_bars
 import timing
@@ -23,9 +24,13 @@ TTL = 60
 HOLD = 3600
 
 
+def interval(book):
+    return 60 if book == 'paper20' or book in challengers.BOOKS else BAR
+
+
 def init_paper(db):
     with db:
-        for book in BOOKS:
+        for book in BOOKS + challengers.BOOKS:
             db.execute(f'''CREATE TABLE IF NOT EXISTS {book} (
             bar INTEGER, pair TEXT, state TEXT, payload TEXT, closed_at REAL, PRIMARY KEY(bar,pair))''')
             db.execute(f'CREATE INDEX IF NOT EXISTS {book}_state ON {book}(state,closed_at)')
@@ -102,6 +107,9 @@ def budget(db, now, book='paper18'):
 
 def enter(db, row, quote, now, book='paper18'):
     stamp, exchange, bid, ask = quote
+    if book in challengers.BOOKS:
+        if not challengers.clears_costs(row, bid, ask, POLICY.btc_bps / 10000):
+            return
     if db.execute(f"SELECT 1 FROM {book} WHERE state='closed' AND closed_at>=?", (stamp,)).fetchone():
         row['state'] = 'overlapping settlement'
         return
@@ -155,7 +163,7 @@ def advance(db, row, now, book='paper18'):
             row.update(gap=row['gap'] or stamp-row['last'] > TTL,
                        bid=bid, last=stamp, exchange=exchange)
             if row.get('version')==timing.VERSION:
-                timing.protect(row,stamp,bid,book)
+                timing.protect(row,stamp,bid,'paper20' if book in challengers.BOOKS else book)
             if book=='paper19' and bid>=row['entry']+row['distance']:
                 trail = bid-row['distance']
                 if trail>row['stop']:
@@ -177,16 +185,16 @@ def advance(db, row, now, book='paper18'):
 
 
 def step(db, now=None, book='paper18'):
-    if book not in BOOKS:
+    if book not in BOOKS + challengers.BOOKS:
         raise ValueError('unknown book')
-    products = timing.COMMON if book=='paper20' else tuple(flex.RULES) if book=='paper19' else PRODUCTS
+    products = timing.COMMON if interval(book)==60 else tuple(flex.RULES) if book=='paper19' else PRODUCTS
     with db:
         db.execute('BEGIN IMMEDIATE')
         live = now is None
         if live:
             now = time.time()
-        interval = 60 if book=='paper20' else BAR
-        bar = int(now//interval)*interval
+        period = interval(book)
+        bar = int(now//period)*period
         # Settle before sizing. Prioritize earlier decisions, then pair name.
         for row in records(db, "state='open'", book=book):
             advance(db, row, now, book)
@@ -219,7 +227,7 @@ def step(db, now=None, book='paper18'):
             elif not bars or not btc:
                 continue
             else:
-                if book=='paper20':
+                if interval(book)==60:
                     trend,_ = context(btc)
                     row = dict(pair=pair,bar=bar,seen=now,regime=context(bars)[0],btc=trend,
                                **timing.candidate(db,pair,bar,trend))
@@ -265,8 +273,8 @@ def run(path, beat):
             for book in BOOKS:
                 changed = step(db,book=book)
                 if changed or now-logged>=300:
-                    interval = 60 if book=='paper20' else BAR
-                    latest = records(db,'bar=?',(int(time.time()//interval)*interval,),book)
+                    period = interval(book)
+                    latest = records(db,'bar=?',(int(time.time()//period)*period,),book)
                     print(book,'context',','.join(r['pair'] for r in latest if 'regime' in r),
                           'decisions',len(latest),'open',len(budget(db,now,book)[0]),
                           'sources',[r.get('source') for r in latest], 'delay_ms',[round((r['seen']-r['bar'])*1000) for r in latest if 'regime' in r],
@@ -282,17 +290,46 @@ def run(path, beat):
         live_bars.wake.clear()
 
 
-def report(db, query, now, beat):
+def research_cycle(db, beat, now=None):
+    # Never acquire a write lock on an idle iteration.
+    stamp = time.time() if now is None else now
+    for book in challengers.BOOKS:
+        bar = int(stamp // interval(book)) * interval(book)
+        if (db.execute(f"SELECT 1 FROM {book} WHERE state IN ('open','waiting') LIMIT 1").fetchone()
+                or db.execute(f"SELECT count(*) FROM {book} WHERE bar=?", (bar,)).fetchone()[0] < len(timing.COMMON)):
+            if step(db, now, book):
+                print(book, 'decisions', bar, flush=True)
+        beat[book] = stamp
+    if stamp - beat.get('cleaned', 0) >= 300:
+        with db:
+            for book in challengers.BOOKS:
+                db.execute(f"DELETE FROM {book} WHERE bar<? AND state NOT IN ('open','closed')", (stamp-7*DAY,))
+        beat['cleaned'] = stamp
+
+
+def run_research(path, beat):
+    db = sqlite3.connect(path, timeout=.15)
+    while True:
+        try:
+            research_cycle(db, beat)
+        except Exception as exc:
+            print('Challenger retry', type(exc).__name__, flush=True)
+        time.sleep(.25)
+
+
+def report(db, query, now, beat, research_beat=None):
     params = parse_qs(query)
     pair = params.get('pair', ['BTC-USD'])[0]
     book = 'paper'+params.get('build',['18'])[0]
-    if book not in BOOKS:
+    if book not in BOOKS + challengers.BOOKS:
         raise ValueError('unknown book')
-    rules = timing.RULES if book=='paper20' else RULES if book=='paper18' else flex.RULES
+    if book in challengers.BOOKS:
+        beat = (research_beat or {}).get(book, 0)
+    rules = timing.RULES if interval(book)==60 else RULES if book=='paper18' else flex.RULES
     if pair not in rules:
         raise ValueError('pair')
-    interval = 60 if book=='paper20' else BAR
-    bar = int(now//interval)*interval
+    period = interval(book)
+    bar = int(now//period)*period
     db.execute('BEGIN')
     latest = {r['pair']:r for r in records(db, 'bar=?', (bar,),book)}
     _, room, left = budget(db, now, book)

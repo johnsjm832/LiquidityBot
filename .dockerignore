@@ -34,3 +34,6 @@
 !test_timing.py
 !telemetry.py
 !test_telemetry.py
+
+!challengers.py
+!test_challengers.py

@@ -1,0 +1,7 @@
+# Forward experiments · 21–25
+
+Paper only. Start each cohort on its first deployment. No historical fills, automatic promotion or order routing. Preserve 18–20. Keep the same 10 bp per side, ask entry, bid exit, 5 s decision and 15 s entry deadlines. Each new portfolio has its own $10,000 reference capital, two slots, $5,000 exposure cap, $2,500 position cap, $25 planned trade risk and $100 daily risk. Stop gaps may exceed plan. Select the portfolio on the authenticated chart. A separate worker records actual decision times, so contemporaneous fills can differ. Unfilled decisions expire from storage after seven days.
+
+## 21 · Range screen
+
+Repeat 20 with one extra eligibility test at the first valid quote. Require one mean range of the six signal bars to exceed fees at entry and entry plus one range, the full current spread, and 1 bp of entry for execution uncertainty. This is a volatility proxy, not a predicted return. The reserve and spread enter eligibility only. Realized P&L already incorporates the bid and ask. Compare with 20 on common dates including skipped opportunities.

@@ -90,7 +90,7 @@ class Adaptive(unittest.TestCase):
 
     def test_build_selection(self):
         with self.assertRaises(ValueError):
-            p.report(self.db,'build=21',T,T)
+            p.report(self.db,'build=unknown',T,T)
         r=p.report(self.db,'build=19&pair=TAO-USD',T,T)
         self.assertEqual(r['pairs'],[pair for pair in PRODUCTS if pair!=ZEC])
 

@@ -49,3 +49,26 @@ class Forward(unittest.TestCase):
         trade = result['trades'][0]
         self.assertEqual((trade['rate'],trade['reason']),(.001,'trail'))
         self.assertAlmostEqual(trade['costs'],.001*(trade['entry']+trade['exit'])*trade['units'])
+
+    def test_regimes(self):
+        bars = paper.history(self.db, BTC, T)
+        def result(rule, local, btc, candles=bars):
+            row = dict(state='waiting', rule=rule, regime=local, btc=btc)
+            challengers.route(row, candles)
+            return row['state']
+        for rule in ('1m breakout','15m retest','1h breakout'):
+            self.assertEqual(result(rule,'up','up'), 'waiting')
+            self.assertEqual(result(rule,'range','up'), 'needs joint uptrend')
+            self.assertEqual(result(rule,'up','range'), 'needs joint uptrend')
+        self.assertEqual(result('5m sweep','range','range'), 'waiting')
+        self.assertEqual(result('5m sweep','range','up',bars[::-1]), 'needs expanding range')
+        self.assertEqual(result('5m sweep','down','up'), 'downtrend')
+        self.assertEqual(result('5m sweep','range','down'), 'downtrend')
+
+    def test_filter_only_in_22(self):
+        with self.db:
+            self.db.execute("UPDATE crypto_minutes SET h=102,c=101.5,v=20 WHERE product=? AND stamp=?", (BTC,T-60))
+        paper.research_cycle(self.db, {}, T+1)
+        for book, expected in [('paper21','waiting'),('paper22','needs joint uptrend')]:
+            r = paper.records(self.db,'pair=?',(BTC,),book)[0]
+            self.assertEqual((r['rule'],r['state']),('1m breakout',expected))

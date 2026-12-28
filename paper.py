@@ -231,6 +231,8 @@ def step(db, now=None, book='paper18'):
                     trend,_ = context(btc)
                     row = dict(pair=pair,bar=bar,seen=now,regime=context(bars)[0],btc=trend,
                                **timing.candidate(db,pair,bar,trend))
+                    if book == 'paper22':
+                        challengers.route(row, bars)
                 elif book=='paper19':
                     regime, change = context(bars)
                     trend, benchmark = context(btc)

@@ -1,7 +1,7 @@
 """Forward-only hypotheses. Each book has independent exposure and risk."""
 from decimal import Decimal as D
 
-BOOKS = ('paper21',)
+BOOKS = ('paper21', 'paper22')
 
 
 def clears_costs(row, bid, ask, rate):
@@ -18,3 +18,20 @@ def clears_costs(row, bid, ask, rate):
         row['state'] = 'range below costs'
         return False
     return True
+
+
+def route(row, bars):
+    """Screen the winning Build 20 clock without looking for a fallback."""
+    recent = sum(b.h-b.l for b in bars[-4:]) / 4
+    prior = sum(b.h-b.l for b in bars[-6:-4]) / 2
+    expanding = recent > prior > 0
+    row['volatility'] = 'expanding' if expanding else 'quiet'
+    if row['state'] != 'waiting':
+        return
+    if row['btc'] == 'down' or row['regime'] == 'down':
+        row['state'] = 'downtrend'
+    elif row['rule'] == '5m sweep':
+        if row['regime'] != 'range' or not expanding:
+            row['state'] = 'needs expanding range'
+    elif row['btc'] != 'up' or row['regime'] != 'up':
+        row['state'] = 'needs joint uptrend'

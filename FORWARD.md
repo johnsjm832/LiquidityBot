@@ -5,3 +5,7 @@ Paper only. Start each cohort on its first deployment. No historical fills, auto
 ## 21 · Range screen
 
 Repeat 20 with one extra eligibility test at the first valid quote. Require one mean range of the six signal bars to exceed fees at entry and entry plus one range, the full current spread, and 1 bp of entry for execution uncertainty. This is a volatility proxy, not a predicted return. The reserve and spread enter eligibility only. Realized P&L already incorporates the bid and ask. Compare with 20 on common dates including skipped opportunities.
+
+## 22 · Regime selection
+
+Keep 21's screen, sizing and exits. Use each asset's and BTC's existing one-hour trend classification on completed quarter hours. Reject falling markets. Breakouts and retests require both trends up. A five-minute sweep requires a local range with greater mean candle width over the latest four quarters than the preceding two, with nonzero prior width. Preserve clock priority. A rejected setup cannot fall through to a faster one. Compare against 21. This tests a fixed hypothesis, without adapting thresholds to results.

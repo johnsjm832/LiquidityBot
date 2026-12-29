@@ -12,6 +12,7 @@ import live_bars
 import timing
 import trial24
 from btc_stream import PRODUCTS as LIVE
+from live_bars import quote_rows
 from crypto_screen import BAR, DAY, Candle, signals
 from engine import Policy, Signal, allocate
 
@@ -112,7 +113,8 @@ def budget(db, now, book='paper18'):
 
 
 def enter(db, row, quote, now, book='paper18'):
-    stamp, exchange, bid, ask = quote
+    stamp, exchange, bid, ask = quote[:4]
+    sequence = quote[4] if len(quote)>4 else None
     if book in challengers.BOOKS:
         if not challengers.clears_costs(row, bid, ask, POLICY.btc_bps / 10000):
             return
@@ -142,38 +144,35 @@ def enter(db, row, quote, now, book='paper18'):
         return
     row.update({k:float(v) for k,v in order.items()})
     row.update(state='open', at=stamp, entry_exchange=exchange, exchange=exchange, entry_bid=bid,
-               last=stamp, bid=bid, gap=False)
+               last=stamp, bid=bid, gap=False, sequence=sequence, entry_sequence=sequence)
     if book == 'paper20' or book in challengers.BOOKS:
         row.update(quote_count=1, mfe=0., mae=(bid-ask)*row['units'])
+        if sequence is not None:
+            row['quote_digest'] = benchmark25.digest('', quote)
     if book in challengers.BOOKS:
         trial24.start(db, row, book)
 
 
-def quote_rows(db, pair, start, now):
-    # Hot buffer includes intra-bucket crosses. Older recovery uses sampled quotes.
-    return db.execute("""SELECT received,exchange,bid,ask FROM fast_quotes
-        WHERE received>? AND received<=? AND product=? AND received-exchange BETWEEN 0 AND 5
-        UNION SELECT received,exchange,bid,ask FROM crypto_quotes
-        WHERE bucket>=? AND bucket<=? AND product=? AND received>? AND received<=?
-        AND received-exchange BETWEEN 0 AND 5 ORDER BY received""",
-        (start,now,pair,int(start)//5*5,int(now),pair,start,now))
-
-
 def advance(db, row, now, book='paper18'):
     start = row.get('last', row['seen'])
-    quotes = quote_rows(db, row['pair'], start, now)
+    cursor = row.get('sequence')
+    quotes = quote_rows(db, row['pair'], start, now, cursor)
     if row['state'] == 'waiting':
         if now-row['bar']>ENTRY_LIMIT or row['seen']-row['bar']>=GRACE:
             row['state'] = 'expired'
         else:
-            quote = next((q for q in quotes if q[1] > row['seen'] and now-q[1] <= 5), None)
+            quote = next((q for q in quotes if q[1] > row['seen'] and now-min(q[0],q[1]) <= 5), None)
             if not quote:
                 return
             enter(db, row, quote, now, book)
     if row['state'] == 'open':
-        for stamp, exchange, bid, ask in quotes:
-            if exchange <= row['exchange']:
+        for quote in quotes:
+            stamp, exchange, bid, ask, sequence = quote
+            if not live_bars.advances(row,stamp,exchange,sequence):
                 continue
+            if 'quote_digest' in row:
+                row['quote_digest'] = benchmark25.digest(row['quote_digest'], quote)
+            row['sequence'] = sequence
             row.update(gap=row['gap'] or stamp-row['last'] > TTL,
                        bid=bid, last=stamp, exchange=exchange)
             if 'quote_count' in row:
@@ -198,7 +197,7 @@ def advance(db, row, now, book='paper18'):
                            double_fee_net=(bid-row['entry'])*row['units']-2*costs,
                            costs=costs, net=(bid-row['entry'])*row['units']-costs)
                 break
-        if start == row['last']:
+        if start == row['last'] and cursor == row.get('sequence'):
             return
     save(db, row, book)
 
@@ -214,10 +213,18 @@ def higher_bars(db, pair, bar, book):
     return [flex.aggregate(rows[i:i+size]) for i in range(0,len(rows),size)]
 
 
+def products_for(book):
+    if book=='paper18':
+        return PRODUCTS
+    if book=='paper19':
+        return tuple(flex.RULES)
+    return timing.COMMON
+
+
 def step(db, now=None, book='paper18'):
     if book not in BOOKS + challengers.BOOKS:
         raise ValueError('unknown book')
-    products = timing.COMMON if book in challengers.BOOKS or book == 'paper20' else tuple(flex.RULES) if book=='paper19' else PRODUCTS
+    products = products_for(book)
     requested = time.monotonic()
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -313,6 +320,15 @@ def step(db, now=None, book='paper18'):
         return changed
 
 
+def due(db, book, stamp):
+    # Each portfolio has a single writer. Recheck the clock inside step after locking.
+    bar = int(stamp//interval(book))*interval(book)
+    if db.execute(f"SELECT 1 FROM {book} WHERE state IN ('open','waiting') LIMIT 1").fetchone():
+        return True
+    existing = {r[0] for r in db.execute(f'SELECT pair FROM {book} WHERE bar=?',(bar,))}
+    return not existing.issuperset(products_for(book))
+
+
 def run(path, beat):
     db = sqlite3.connect(path)
     logged = 0
@@ -320,7 +336,7 @@ def run(path, beat):
         try:
             now = time.time()
             for book in BOOKS:
-                changed = step(db,book=book)
+                changed = due(db,book,time.time()) and step(db,book=book)
                 if changed or now-logged>=300:
                     period = interval(book)
                     latest = records(db,'bar=?',(int(time.time()//period)*period,),book)
@@ -334,7 +350,7 @@ def run(path, beat):
                     db.execute("DELETE FROM paper20 WHERE bar<? AND state NOT IN ('closed','open')",(now-7*DAY,))
                 logged = now
         except Exception as exc:
-            print('Paper retry',book, type(exc).__name__, flush=True)
+            print('Paper retry',book,getattr(exc,'sqlite_errorname',type(exc).__name__),flush=True)
         live_bars.wake.wait(.4)
         live_bars.wake.clear()
 
@@ -344,13 +360,16 @@ def research_cycle(db, beat, now=None):
     stamp = time.time() if now is None else now
     for book in challengers.BOOKS:
         bar = int(stamp // interval(book)) * interval(book)
-        if (db.execute(f"SELECT 1 FROM {book} WHERE state IN ('open','waiting') LIMIT 1").fetchone()
-                or db.execute(f"SELECT count(*) FROM {book} WHERE bar=?", (bar,)).fetchone()[0] < len(timing.COMMON)):
+        beat['stage'] = book
+        if due(db,book,stamp):
             if step(db, now, book):
                 print(book, 'decisions', bar, flush=True)
         beat[book] = stamp
+    beat['stage'] = 'trials'
     trial24.follow(db, stamp, quote_rows, TTL)
+    beat['stage'] = 'benchmarks'
     benchmark25.capture(db, stamp, beat, records, ('paper20',) + challengers.BOOKS)
+    beat['stage'] = 'retention'
     if stamp - beat.get('cleaned', 0) >= 300:
         with db:
             for book in challengers.BOOKS:
@@ -359,12 +378,12 @@ def research_cycle(db, beat, now=None):
 
 
 def run_research(path, beat):
-    db = sqlite3.connect(path, timeout=.15)
+    db = sqlite3.connect(path, timeout=1)
     while True:
         try:
             research_cycle(db, beat)
         except Exception as exc:
-            print('Challenger retry', type(exc).__name__, flush=True)
+            print('Challenger retry',beat.get('stage'),getattr(exc,'sqlite_errorname',type(exc).__name__),flush=True)
         time.sleep(.25)
 
 
@@ -391,7 +410,9 @@ def report(db, query, now, beat, research_beat=None):
     trades = [r for r in rows if r['pair'] == pair][:100]
     chosen = next((r for r in trades if str(r['bar']) == params.get('bar', [''])[0]), None)
     if params.get('tape') == ['1']:
-        return benchmark25.tape(db, chosen, float(params.get('after',['0'])[0]))
+        return benchmark25.tape(db, chosen, params.get('after',['0'])[0])
+    if params.get('verify') == ['1']:
+        return benchmark25.verify(db, chosen)
     stats = []
     for p in rules:
         for rule in rules[p]:

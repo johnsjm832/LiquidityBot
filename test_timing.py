@@ -40,6 +40,26 @@ class Timing(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT c FROM crypto_minutes').fetchone()[0],102)
         self.assertEqual(self.db.execute('SELECT status FROM minute_audit').fetchone()[0],'corrected')
 
+    def test_streamed_candle_survives_early_incomplete_rest(self):
+        # Stream a correct candle, then let an early (recent, unsettled) REST overlap
+        # disagree: the good streamed candle must stay until REST actually settles it.
+        self.message('last_match',-15,10)
+        self.message('match',-1,11)
+        for i,price in enumerate([99,103,98,101]):
+            self.message('match',i,12+i,price)
+        self.message('match',60,16,120)
+        self.message('heartbeat',61,16)
+        self.assertEqual(self.db.execute('SELECT * FROM crypto_minutes').fetchall(),
+                         [(T,BTC,99,103,98,101,1)])
+        # incomplete overlap seen while the minute is still recent (unsettled)
+        live_bars.reconcile(self.db, [(T,BTC,99,103,98,103,1)], now=T+150)
+        self.assertEqual(self.db.execute('SELECT c,status FROM crypto_minutes '
+            'JOIN minute_audit USING(stamp,product)').fetchone(),(101,'stream'))
+        # Once the minute is old enough to settle, a disagreeing read is accepted.
+        live_bars.reconcile(self.db, [(T,BTC,99,103,98,102,1)], now=T+live_bars.SETTLE+120)
+        self.assertEqual(self.db.execute('SELECT c,status FROM crypto_minutes '
+            'JOIN minute_audit USING(stamp,product)').fetchone(),(102,'corrected'))
+
     def test_gaps_and_repair(self):
         self.message('last_match',-10,1)
         self.message('match',10,3)
@@ -124,3 +144,56 @@ class Timing(unittest.TestCase):
         self.message('heartbeat',60.1,3)
         self.assertFalse(self.db.execute('SELECT * FROM crypto_minutes').fetchall())
         self.assertEqual(self.db.execute('SELECT status FROM minute_audit').fetchone()[0],'gap')
+
+    def test_rest_first_then_revision_and_reversion(self):
+        row = (T,BTC,100,105,98,104,1)
+        with self.db:
+            self.db.execute('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',row)
+        self.message('last_match',-15,10)
+        self.message('match',-1,11)
+        for i,price in enumerate([100,105,98,101]):
+            self.message('match',i,12+i,price)
+        self.message('heartbeat',61,15)
+        def check(close,status):
+            self.assertEqual(self.db.execute('SELECT c,status FROM crypto_minutes '
+                'JOIN minute_audit USING(stamp,product)').fetchone(),(close,status))
+        check(101,'stream')
+        original = (*row[:5],101,1)
+        live_bars.reconcile(self.db,[original],T+70)
+        check(101,'confirmed')
+        live_bars.reconcile(self.db,[row],T+659)
+        check(101,'stream')
+        live_bars.reconcile(self.db,[row],T+660)
+        check(104,'corrected')
+        live_bars.reconcile(self.db,[original],T+900)
+        check(101,'confirmed')
+        changes = self.db.total_changes
+        live_bars.reconcile(self.db,[original],T+1200)
+        self.assertEqual(changes,self.db.total_changes)
+
+    def test_valid_tao_repair_immediately_usable_and_revisable(self):
+        seed(self.db)
+        tao = paper.flex.TAO
+        with self.db:
+            self.db.execute("""INSERT INTO crypto_minutes SELECT stamp,?,o,h,l,c,v
+                FROM crypto_minutes WHERE product=? AND stamp<?""",(tao,BTC,T-60))
+            self.db.execute("INSERT INTO minute_audit(stamp,product,status) VALUES(?,?,'gap')",
+                            (T-60,tao))
+            row = (T-60,tao,99,103,98,100)
+            live_bars.reconcile(self.db,[(*row,0)],T+1)
+            self.assertEqual(self.db.execute("SELECT status FROM minute_audit").fetchone(),('gap',))
+            live_bars.reconcile(self.db,[(*row,1)],T+1)
+        paper.step(self.db,T+2,'paper19')
+        decision = paper.records(self.db,'pair=?',(tao,),'paper19')[0]
+        self.assertEqual((decision['minutes'],decision['source']),(90,'repaired'))
+        live_bars.reconcile(self.db,[(*row,2)],T+60)
+        self.assertEqual(self.db.execute('SELECT v FROM crypto_minutes WHERE product=? AND stamp=?',
+                         (tao,T-60)).fetchone(),(2,))
+        self.assertEqual(paper.records(self.db,'pair=?',(tao,),'paper19')[0],decision)
+
+    def test_no_write_lock_on_idle_paper_books(self):
+        for book in paper.BOOKS+paper.challengers.BOOKS:
+            self.assertTrue(paper.due(self.db,book,T+6))
+            paper.step(self.db,T+6,book)
+            self.assertFalse(paper.due(self.db,book,T+7))
+            self.assertTrue(paper.due(self.db,book,T+paper.interval(book)))

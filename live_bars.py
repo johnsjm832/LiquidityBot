@@ -1,10 +1,15 @@
 """Coinbase match aggregation and short-lived execution quotes."""
 import json
 import math
+import time
 from datetime import datetime
 from threading import Event
 
 wake = Event()
+SKEW = 2
+SETTLE = 600
+FRESH = f'received-exchange BETWEEN {-SKEW} AND 5'
+INSERT_TICK = 'INSERT OR IGNORE INTO fast_ticks VALUES(?,?,?,?,?,?)'
 
 
 def init_live(db):
@@ -12,6 +17,9 @@ def init_live(db):
     CREATE TABLE IF NOT EXISTS fast_quotes(
       received REAL, product TEXT, exchange REAL, bid REAL, ask REAL,
       PRIMARY KEY(received,product)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS fast_ticks(
+      received REAL, product TEXT, exchange REAL, bid REAL, ask REAL, sequence INTEGER,
+      PRIMARY KEY(received,product,sequence)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS minute_audit(
       stamp INTEGER, product TEXT, received REAL, exchange REAL, delay REAL,
       status TEXT, original TEXT, PRIMARY KEY(stamp,product)) WITHOUT ROWID;
@@ -33,7 +41,7 @@ class Matches:
         if kind not in ('match','last_match','heartbeat'):
             return
         dt = datetime.fromisoformat(msg['time'].replace('Z','+00:00'))
-        if dt.tzinfo is None or dt.timestamp()>now+2:
+        if dt.tzinfo is None or dt.timestamp()>now+SKEW:
             raise ValueError('trade clock')
         stamp = dt.timestamp()
         minute = int(stamp//60)*60
@@ -72,34 +80,84 @@ class Matches:
             status = 'gap' if t in self.bad else 'stream' if b else 'empty'
             self.bad = {x for x in self.bad if x>t}
             with db:
-                if status=='stream':
-                    db.execute('INSERT OR IGNORE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+                inserted = db.execute('INSERT OR IGNORE INTO minute_audit VALUES(?,?,?,?,?,?,?)',
+                    (t,self.product,now,stamp,now-t-60,status,json.dumps(b))).rowcount
+                if inserted and status=='stream':
+                    # REST may have won the race to publish this minute.
+                    db.execute('INSERT OR REPLACE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
                                (t,self.product,*b))
-                db.execute('INSERT OR IGNORE INTO minute_audit VALUES(?,?,?,?,?,?,?)',
-                           (t,self.product,now,stamp,now-t-60,status,json.dumps(b)))
+                elif inserted and db.execute("""SELECT 1 FROM crypto_minutes
+                        WHERE stamp=? AND product=? AND v>0""",(t,self.product)).fetchone():
+                    db.execute("UPDATE minute_audit SET status='repaired' WHERE stamp=? AND product=?",
+                               (t,self.product))
             print('Close',self.product,status,'ms',round(1000*(now-t-60)),flush=True)
             wake.set()
 
 
 def flush(db, batch, now, clean=False):
     with db:
-        db.executemany('INSERT OR IGNORE INTO fast_quotes VALUES(?,?,?,?,?)',batch)
+        db.executemany(INSERT_TICK,batch)
         if clean:
+            db.execute('DELETE FROM fast_ticks WHERE received<?',(now-120,))
             db.execute('DELETE FROM fast_quotes WHERE received<?',(now-120,))
     batch.clear()
 
 
-def reconcile(db, rows):
+def quote_rows(db, pair, start, now, sequence=None):
+    """Order by receipt and break ties with sequence. Deduplicate the five-second sample."""
+    # The old hot buffer has no sequence. Use the matching sample when available.
+    return db.execute(f"""
+        SELECT received,exchange,bid,ask,sequence FROM fast_ticks
+        WHERE received>=:start AND received<=:now AND product=:pair AND {FRESH}
+          AND (received>:start OR sequence>:seq)
+        UNION SELECT received,exchange,bid,ask,sequence FROM crypto_quotes
+        WHERE bucket BETWEEN :bucket AND :now AND product=:pair AND {FRESH}
+          AND received>=:start AND received<=:now AND (received>:start OR sequence>:seq)
+        UNION SELECT received,exchange,bid,ask,NULL FROM fast_quotes f
+        WHERE received>:start AND received<=:now AND product=:pair AND {FRESH}
+          AND NOT EXISTS (SELECT 1 FROM crypto_quotes c
+              WHERE c.bucket=CAST(f.received/5 AS INTEGER)*5 AND c.product=f.product
+              AND c.received=f.received)
+        ORDER BY received,sequence""",
+        dict(start=start,now=now,bucket=int(start)//5*5,pair=pair,seq=sequence))
+
+
+def advances(row, stamp, exchange, sequence):
+    """A higher sequence can share or precede the previous exchange timestamp."""
+    previous = row.get('sequence')
+    if stamp < row['last']:
+        return False
+    if sequence is not None and previous is not None:
+        return sequence > previous
+    # No reliable tie-breaker across an unsequenced legacy boundary.
+    return stamp > row['last'] and (sequence is not None or exchange > row['exchange'])
+
+
+def reconcile(db, rows, now=None):
+    """Refresh overlapping REST windows without changing the original stream evidence."""
+    now = time.time() if now is None else now
     for t,product,*bar in rows:
-        check = db.execute("""SELECT status,original FROM minute_audit
-            WHERE stamp=? AND product=? AND status IN ('stream','gap','empty')""",
-                           (t,product)).fetchone()
+        if bar[-1] <= 0:
+            continue
+        check = db.execute("""SELECT status,original,o,h,l,c,v FROM minute_audit
+            LEFT JOIN crypto_minutes USING(stamp,product) WHERE stamp=? AND product=?""",
+            (t,product)).fetchone()
         if not check:
             continue
-        status, raw = check
-        same = status=='stream' and all(math.isclose(a,b,rel_tol=1e-9,abs_tol=1e-10)
-                                        for a,b in zip(json.loads(raw),bar))
-        if not same:
+        status, raw, *stored = check
+        if status in ('stream','confirmed','corrected'):
+            original = json.loads(raw)
+            same = all(math.isclose(a,b,rel_tol=1e-9,abs_tol=1e-10)
+                       for a,b in zip(original,bar))
+            if now < t+60+SETTLE and not same:
+                bar, resolved = original, 'stream'
+            else:
+                resolved = 'confirmed' if same else 'corrected'
+        else:
+            # A usable gap repair is available immediately and remains revisable.
+            resolved = 'repaired'
+        if stored != bar:
             db.execute('INSERT OR REPLACE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',(t,product,*bar))
-        db.execute('UPDATE minute_audit SET status=? WHERE stamp=? AND product=?',
-                   ('confirmed' if same else 'corrected' if status=='stream' else 'repaired',t,product))
+        if resolved != status:
+            db.execute('UPDATE minute_audit SET status=? WHERE stamp=? AND product=?',
+                       (resolved,t,product))

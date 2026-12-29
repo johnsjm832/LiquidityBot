@@ -25,7 +25,8 @@ class Telemetry(unittest.TestCase):
         init_crypto(self.db)
         paper.init_paper(self.db)
         self.app = SimpleNamespace(db=str(self.path), ops=None, status={}, heartbeat={'at': T},
-                                   ws_beats=dict.fromkeys(PRODUCTS, T), paper_beat={'at': T})
+                                   ws_beats=dict.fromkeys(PRODUCTS, T), paper_beat={'at': T},
+                                   archive_beat=dict.fromkeys((*PRODUCTS,'at'),T))
 
     def test_distribution(self):
         self.assertIsNone(timing.distribution([])['p99'])
@@ -117,6 +118,23 @@ class Telemetry(unittest.TestCase):
             self.assertEqual((report['level'],report['status'],report['issues']),('warn','degraded',[]))
             self.assertEqual(report['warnings'],health['alerts'])
 
+    def test_archive_stale_and_stalled_position_alerts(self):
+        with self.db:
+            for pair in PRODUCTS:
+                for i in range(1,16):
+                    self.db.execute("INSERT INTO minute_audit(stamp,product,status) VALUES(?,?,'empty')",
+                                    (T-i*60,pair))
+            paper.save(self.db, dict(pair=BTC,bar=T-1800,state='open',at=T-1800,last=T-600,
+                                     seen=T-1799,version=timing.VERSION,regime='range',rule='sweep'),'paper18')
+        with patch('telemetry.shutil.disk_usage',return_value=SimpleNamespace(total=10**8,free=10**8)):
+            # A dead archive worker (stale beat) and an open position with no recent
+            # quote are both surfaced once the post-start window has elapsed.
+            self.app.archive_beat = {'at': T-400}
+            health, _ = telemetry.sample(self.app, T+20, T-400)
+        self.assertIn('Archive worker stale', health['alerts'])
+        self.assertIn('paper18 '+BTC+' open position without a recent quote', health['alerts'])
+        self.assertEqual(health['archive_age_s'], 420)
+
     def test_deployment_waits_for_post_start_window_and_emits_once(self):
         output = StringIO()
         with redirect_stdout(output), patch.dict('os.environ', RAILWAY_GIT_COMMIT_SHA='a'*40):
@@ -163,3 +181,18 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(alerts[BTC+' stream gaps']['unaudited'],15)
         self.assertNotIn(self.app.db,output.getvalue())
         self.assertIsNotNone(self.app.ops['startup'])
+
+    def test_archive_liveness_independent_of_refresh_and_trial_freshness(self):
+        self.app.archive_beat.update({BTC:T-240,'cleanup_error':'SQLITE_BUSY'})
+        with self.db:
+            self.db.execute("INSERT INTO exit_trials VALUES(?,?,?,?,?)",
+                            ('paper21',T-300,BTC,0,json.dumps(dict(pair=BTC,last=T-190))))
+        health,metrics = telemetry.sample(self.app,T,T-300)
+        self.assertNotIn('Archive worker stale',health['alerts'])
+        self.assertIn('Archive cleanup failed',health['alerts'])
+        self.assertIn(BTC+' archive refresh stale',health['alerts'])
+        self.assertEqual(health['ws_age_s'],0)
+        self.assertEqual(next(f['rest_age_s'] for f in metrics if f.get('pair')==BTC),240)
+        issue = 'Build 24 '+BTC+' unfinished trial without a recent quote'
+        self.assertIn(issue,health['alerts'])
+        self.assertEqual(telemetry.evidence(issue,health,metrics),dict(last_quote_age_s=190))

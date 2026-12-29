@@ -54,6 +54,8 @@ class StreamTests(unittest.TestCase):
             self.assertFalse(t.snapshot(NOW)['live'])
             with closing(sqlite3.connect(path)) as db:
                 self.assertEqual(db.execute('SELECT sequence FROM crypto_quotes').fetchall(),[(5,)])
+                self.assertEqual(db.execute('SELECT sequence FROM fast_ticks ORDER BY sequence').fetchall(),
+                                 [(5,),(6,)])
 
     def test_products_isolated_across_midnight(self):
         from btc_stream import PRODUCTS, record, init_crypto
@@ -84,3 +86,31 @@ class StreamTests(unittest.TestCase):
                 ingest(db,'SOL-USD',end-301*60,end)
             backfill(db,'ETH-USD',end)
             self.assertEqual(db.execute('SELECT before FROM backfill').fetchone()[0],end-240*60)
+
+    def test_archive_recovers_from_locked_cleanup_without_false_refresh(self):
+        import crypto_history as history
+        from btc_stream import init_crypto
+        with tempfile.TemporaryDirectory() as folder, closing(sqlite3.connect(folder+'/journal')) as writer, \
+                closing(sqlite3.connect(folder+'/journal',timeout=0)) as worker:
+            init_crypto(writer)
+            with writer:
+                writer.execute("INSERT INTO crypto_minutes(stamp,product) VALUES(1,'old')")
+            writer.execute("BEGIN IMMEDIATE")
+            beat = {}
+            cycles = []
+            def pause(seconds):
+                if seconds>1:
+                    cycles.append(beat.copy())
+                    writer.rollback()
+                    if len(cycles)==2:
+                        raise KeyboardInterrupt
+            with patch('crypto_history.sqlite3.connect',return_value=worker), \
+                    patch('crypto_history.PRODUCTS',(MSG['product_id'],)), \
+                    patch('crypto_history.fetch',side_effect=[TimeoutError(),[[NOW-120,98,101,99,100,1]]]), \
+                    patch('crypto_history.backfill'),patch('crypto_history.time.time',return_value=NOW+3), \
+                    patch('crypto_history.time.sleep',side_effect=pause):
+                with self.assertRaises(KeyboardInterrupt):
+                    history.archive(folder+'/journal',beat)
+            self.assertEqual(cycles[0],dict(at=NOW+3,cleanup_error='SQLITE_BUSY'))
+            self.assertEqual(cycles[1],{'at':NOW+3,MSG['product_id']:NOW+3})
+            self.assertEqual(writer.execute('SELECT stamp FROM crypto_minutes').fetchall(),[(NOW-120,)])

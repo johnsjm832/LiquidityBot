@@ -61,9 +61,18 @@ def coverage(db,now):
         (end-DAY,end))}
 
 
-def archive(path):
+def cleanup(db, now):
+    with db:
+        db.execute('DELETE FROM crypto_quotes WHERE bucket<?',(now-7*DAY,))
+        db.execute('DELETE FROM minute_audit WHERE stamp<?',(now-7*DAY,))
+        db.execute('DELETE FROM crypto_minutes WHERE stamp<?',(now-90*DAY,))
+
+
+def archive(path, beat=None):
     db = sqlite3.connect(path)
     init_crypto(db)
+    if beat is None:
+        beat = {}
     recent = {}
     cleaned = 0
     while True:
@@ -77,15 +86,20 @@ def archive(path):
                     print('Coinbase',product,'closed minutes',count,'of 240',flush=True)
                 else:
                     ingest(db,product,end-3*60,end)
+                beat[product] = int(time.time())
                 time.sleep(1)
                 backfill(db,product,end)
             except Exception as exc:
-                print('Archive retry',product,type(exc).__name__,getattr(exc,'code',''),flush=True)
+                print('Archive retry',product,type(exc).__name__,getattr(exc,'sqlite_errorname',getattr(exc,'code','')),flush=True)
             time.sleep(1)
         if now-cleaned>=3600:
-            with db:
-                db.execute('DELETE FROM crypto_quotes WHERE bucket<?',(now-7*DAY,))
-                db.execute('DELETE FROM minute_audit WHERE stamp<?',(now-7*DAY,))
-                db.execute('DELETE FROM crypto_minutes WHERE stamp<?',(now-90*DAY,))
-            cleaned = now
+            try:
+                cleanup(db, now)
+                cleaned = now
+                beat.pop('cleanup_error',None)
+            except sqlite3.Error as exc:
+                # Leave cleaned unchanged so the next cycle retries retention.
+                beat['cleanup_error'] = getattr(exc,'sqlite_errorname',type(exc).__name__)
+                print('Archive cleanup retry',beat['cleanup_error'],flush=True)
+        beat['at'] = int(time.time())
         time.sleep(max(1, end+63-time.time()))

@@ -16,7 +16,7 @@ All three run Build 21's cost test and BTC downtrend veto. Compare a 15-minute b
 
 ## 24 · Same-entry exit study
 
-Eligible fills from 21–23 create six independent observations, never additional portfolio positions. Evaluate every arm on later observed bids with increasing exchange timestamps, an initial protective stop, and the same size, spread treatment and fees. Each fixed horizon (1, 2 or 4 hours) keeps only that stop. Compare those three with one another to isolate duration. The other arms keep the original deadline. Trail replaces the fee floor with a one-range trailing distance after 1R. Volatility replaces the target with 1.5 times the six-bar mean 15-minute range above entry, floored at break-even. Structure raises the initial stop to the last closed 15-minute low if between the original stop and entry bid. Volatility and structure retain the original fee-floor rule. Stop takes precedence over target, then timeout.
+Eligible fills from 21–23 create six independent observations, never additional portfolio positions. Evaluate every arm on later observed bids in receipt order with increasing Coinbase sequence numbers (25.1 onward), an initial protective stop, and the same size, spread treatment and fees. Each fixed horizon (1, 2 or 4 hours) keeps only that stop. Compare those three with one another to isolate duration. The other arms keep the original deadline. Trail replaces the fee floor with a one-range trailing distance after 1R. Volatility replaces the target with 1.5 times the six-bar mean 15-minute range above entry, floored at break-even. Structure raises the initial stop to the last closed 15-minute low if between the original stop and entry bid. Volatility and structure retain the original fee-floor rule. Stop takes precedence over target, then timeout.
 
 Actual and alternative positions persist independently across restarts. Each comparison includes only completed pairs with no flagged quote gap on either path. Report pending and excluded pairs. Alternative outcomes overlap and do not model subsequent portfolio constraints. New fills from 20 onward also track best and worst observed bid movement in USD from entry ask, before fees, including zero as the starting point and the entry spread as adverse. No historical extrapolation. The fast buffer holds 120 seconds, then recovery uses sampled quotes, so unobserved extremes remain possible.
 
@@ -30,6 +30,20 @@ For each filled entry minute, compare a fixed two-hour return to 1,000 seeded dr
 
 Review net expectancy, realized drawdown, coverage, doubled costs, the randomized comparison and forward stability together. Retain the control unless a challenger demonstrates a positive result after costs over fresh observations. Keep raw data and the SQLite volume private.
 
-### Quote audit
+### Quote audit · 25.1
 
-For new trades in 20–23 use the authenticated endpoint `/paper?build=20&pair=BTC-USD&bar=SIGNAL_EPOCH&tape=1` with an actual selected trade from the chart. Pass the returned `after` cursor until null. Rows include observed fresh quotes during the trade, including its entry when retained. For replay start at the recorded entry and discard non-increasing exchange times. Compare the count including entry to `accepted` and verify end timestamps and prices. Quotes are copied once per minute after deadlines with overlapping 90-second windows and capped at seven days or 500,000 retained rows across markets. The last slice can lag. Missing, delayed, newly inserted or expired quotes can prevent a full replay. Never infer complete coverage from an exit price alone. This archive is observational and cannot drive fills. Skipped-window logs distinguish elapsed time at worker start, database lock wait and final decision delay.
+Use a selected paper trade from Builds 20–23 and its signal bar epoch on the authenticated dashboard. For example, request `/paper?build=20&pair=BTC-USD&bar=SIGNAL_EPOCH&verify=1`. This read-only check reconstructs a closed trade from the retained quote sequence, using its recorded distance, duration and units. It independently calculates the initial stop, 2R target, fee floor, first exit, costs, net, spread and bid excursions. It compares an ordered digest and count against the observations processed by the simulator.
+
+| Result | Meaning |
+| --- | --- |
+| verified | The accepted quote path and execution checks agree. Read the gap flag separately. |
+| incomplete | Some evidence is unavailable. The most recent slice may still be pending. |
+| mismatch | The path or at least one calculation disagrees. Investigate before using the result. |
+| legacy | This entry predates sequence evidence or lacks an entry sequence. |
+| open | No final exit is available yet. |
+
+For raw evidence replace `verify=1` with `tape=1`. Pass the returned `after` cursor unchanged until null. The fifth column is the exchange sequence, null for older quotes. Tied receipts can span pages. A raw page can include other quotes at the same boundary. Start at the entry sequence and stop at the recorded final sequence. Ignore repeated or decreasing sequences. Legacy rows without sequence evidence cannot establish exact event order.
+
+Receipt minus exchange time must fall between −2 and 5 seconds inclusive. Entry still requires both clocks after the decision and neither more than five seconds old at processing. Increasing sequence numbers identify subsequent observations even if exchange timestamps tie or regress. Build 24 shares these rules. Benchmark marks use the same receipt lag bounds and preserve their original sampling window.
+
+The worker copies overlapping 90-second slices once per minute after the deadlines. The shared limit remains seven days or 500,000 rows. The archive cannot drive fills. Verification covers the simulator's accepted observations only. It cannot prove that every market event arrived, establish order book depth, or validate the original signal. Keep earlier execution cohorts separate. Skipped-window logs distinguish elapsed time at worker start, database lock wait and final decision delay.

@@ -8,7 +8,6 @@ import sqlite3
 import time
 
 from btc_stream import PRODUCTS
-import flex
 import paper
 import timing
 
@@ -16,7 +15,7 @@ import timing
 def decisions(db, now, book):
     """One hour of due pair windows. Count every bar/pair once, even on retries."""
     interval = paper.interval(book)
-    pairs = {'paper18': paper.PRODUCTS, 'paper19': flex.RULES}.get(book,timing.COMMON)
+    pairs = paper.products_for(book)
     end = int((now - paper.GRACE) // interval) * interval
     rows = [r for r in paper.records(db, 'bar>? AND bar<=?', (end-3600, end), book)
             if r.get('version') == timing.VERSION and r['pair'] in pairs]
@@ -42,6 +41,23 @@ def candles(db, now):
         n, gaps, empty, repairs = audit.get(pair, (0,0,0,0))
         yield dict(event='lb_candles', pair=pair, missing=15-counts.get(pair,0),
                    unaudited=15-n, gaps=gaps, empty=empty, repairs=repairs)
+
+
+def stalled_positions(db, now, limit=120):
+    """A quiet market or a stuck worker can leave an exit without a recent bid."""
+    stalled = {}
+    def check(label, row):
+        last = row.get('last',row.get('at'))
+        if last is not None and now-last>limit:
+            key = label+' '+row['pair']
+            stalled[key] = max(stalled.get(key,0),int(now-last))
+
+    for book in paper.BOOKS + paper.challengers.BOOKS:
+        for row in paper.records(db, "state='open'", book=book):
+            check(book,row)
+    for payload, in db.execute("SELECT payload FROM exit_trials WHERE done=0"):
+        check('Build 24',json.loads(payload))
+    return stalled
 
 
 def window(db, now):
@@ -75,18 +91,25 @@ def startup(health, started):
 
 def evidence(issue, health, metrics):
     """Attach measurements to each warning without inferring its cause."""
+    for label,age in health.get('stalled',{}).items():
+        if issue.startswith(label+' '):
+            return dict(last_quote_age_s=age)
     for row in metrics:
         label = row.get('book') or row.get('pair')
         if label and issue.startswith(label+' '):
             return {k:v for k,v in row.items() if k!='event'}
     return {k:health[k] for k in ('error','ws_age_s','stale_pairs','paper_age_s',
-                                  'collector_age_s','db_mb','free_mb') if k in health}
+                                  'collector_age_s','archive_age_s','cleanup_error','db_mb','free_mb') if k in health}
 
 
 def sample(app, now, started):
     path = Path(app.db).resolve()
     disk = shutil.disk_usage(path.parent)
     size = path.stat().st_size
+    try:
+        size += Path(str(path)+'-wal').stat().st_size
+    except FileNotFoundError:
+        pass
     alerts = []
     ages = {p:max(0, int(now-app.ws_beats.get(p, started))) for p in PRODUCTS}
     age = max(ages.values())
@@ -94,6 +117,12 @@ def sample(app, now, started):
         alerts.append('WebSocket heartbeat stale')
     if now-started >= 30 and now-app.paper_beat['at'] > 30:
         alerts.append('Paper worker stale')
+    archive = getattr(app,'archive_beat',{}).copy()
+    archive_age = int(max(0,now-archive.get('at',started)))
+    if now-started>=180 and archive_age>180:
+        alerts.append('Archive worker stale')
+    if archive.get('cleanup_error'):
+        alerts.append('Archive cleanup failed')
     if now-app.heartbeat['at'] > 180:
         alerts.append('Collector stale')
     if app.status.get('Backup','').startswith('Failed'):
@@ -117,12 +146,20 @@ def sample(app, now, started):
                 alerts.append('Benchmark sampling stale')
         feeds = list(candles(db, now))
         check = window(db, now)
+        stalled = stalled_positions(db, now)
+    for label in stalled:
+        item = 'unfinished trial' if label.startswith('Build 24 ') else 'open position'
+        alerts.append(f'{label} {item} without a recent quote')
     for b in books:
         if b['missed'] + b['absent'] >= 2:
             alerts.append(b['book']+' missed or absent decisions')
         if b['samples'] >= 10 and b['p95_ms'] >= 4000:
             alerts.append(b['book']+' p95 near deadline')
     for f in feeds:
+        pair = f['pair']
+        f['rest_age_s'] = int(max(0,now-archive.get(pair,started)))
+        if now-started>180 and f['rest_age_s']>180:
+            alerts.append(pair+' archive refresh stale')
         if f['gaps'] + f['unaudited'] >= 3:
             alerts.append(f['pair']+' stream gaps')
     warming = len(app.ws_beats)<len(PRODUCTS) and now-started<90
@@ -130,6 +167,7 @@ def sample(app, now, started):
                 db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
                 ws_age_s=age, stale_pairs=[p for p,a in ages.items() if a>=90],
                 paper_age_s=int(max(0, now-(app.paper_beat['at'] or started))),
+                archive_age_s=archive_age,cleanup_error=archive.get('cleanup_error'),stalled=stalled,
                 collector_age_s=int(max(0, now-app.heartbeat['at'])),
                 window=check), books+research+feeds
 
@@ -154,7 +192,7 @@ def poll(app, now, started):
         # A failed read cannot clear a previously active alarm.
         alerts = sorted(set(previous) | {'Telemetry unavailable'})
         health = dict(event='lb_health', at=int(now), alerts=alerts, active=len(alerts),
-                      error=type(exc).__name__)
+                      error=getattr(exc,'sqlite_errorname',type(exc).__name__))
     report = last.get('startup')
     if report is None and 'window' in health:
         report = startup(health, started)

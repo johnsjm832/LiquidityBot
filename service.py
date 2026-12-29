@@ -134,6 +134,8 @@ def server(port,path,password):
     if len(password)<16:
         raise ValueError('Set DASHBOARD_PASSWORD of 16+ characters')
     with closing(sqlite3.connect(path)) as db:
+        # Single mounted journal. Readers must not stall the quote writer.
+        db.execute('PRAGMA journal_mode=WAL').fetchone()
         init(db)
         init_crypto(db)
         paper.init_paper(db)
@@ -145,6 +147,7 @@ def server(port,path,password):
     app.ws_beats = {}
     app.research_beat = {}
     app.paper_beat = {'at':0}
+    app.archive_beat = {'at':int(time.time())}
     app.heartbeat = {'at':int(time.time())}
     app.page = snapshot().replace(b'</html>',b'').replace(b'<small>',Path(__file__).with_name(
         'dashboard.html').read_bytes()+b'<small>',1)+b'</html>'
@@ -163,7 +166,7 @@ if __name__=='__main__':
     with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
         threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
         threading.Thread(target=stream,args=(app.db,app.tickers,app.ws_beats),daemon=True).start()
-        threading.Thread(target=archive,args=(app.db,),daemon=True).start()
+        threading.Thread(target=archive,args=(app.db,app.archive_beat),daemon=True).start()
         threading.Thread(target=paper.run,args=(app.db,app.paper_beat),daemon=True).start()
         threading.Thread(target=paper.run_research,args=(app.db,app.research_beat),daemon=True).start()
         threading.Thread(target=telemetry.watch,args=(app,),daemon=True).start()

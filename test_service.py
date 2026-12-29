@@ -139,3 +139,21 @@ class JournalTest(unittest.TestCase):
         self.assertTrue(readiness({'QQQ':'Missing APCA_PAPER_KEY'},rows,beat,now)['ready'])
         rows['2026-01-05 BTC']['candles'].pop()
         self.assertFalse(readiness({},rows,beat,now)['ready'])
+
+    def test_busy_reader_quote_writer_and_recovery_copy(self):
+        from contextlib import closing
+        from monitor import snapshot
+        from test_paper import quote, T, BTC
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder+'/journal'
+            with server(0,path,'test-password-1234'), closing(sqlite3.connect(path)) as reader, \
+                    closing(sqlite3.connect(path,timeout=.05)) as writer:
+                self.assertEqual(reader.execute('PRAGMA journal_mode').fetchone(),('wal',))
+                reader.execute('BEGIN')
+                self.assertEqual(reader.execute('SELECT count(*) FROM fast_ticks').fetchone(),(0,))
+                quote(writer,BTC,T)
+                self.assertEqual(reader.execute('SELECT count(*) FROM fast_ticks').fetchone(),(0,))
+                saved = snapshot(writer,folder,'2026-12-29')
+                with closing(sqlite3.connect(saved)) as copy:
+                    self.assertEqual(copy.execute('SELECT sequence FROM fast_ticks').fetchone(),(T,))
+                    self.assertEqual(copy.execute('PRAGMA integrity_check').fetchone(),('ok',))

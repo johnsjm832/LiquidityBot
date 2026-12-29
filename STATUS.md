@@ -1,4 +1,8 @@
-# Research status · 2026-12-26
+# Research status · 2026-12-29
+
+## Build 25.1 · Execution evidence
+
+Compare new fills separately from older data. Receipt-ordered, sequence-aware quotes can change simulated exits when timestamps tie, regress or differ slightly between clocks. Eligible new Build 20–23 trades have an ordered quote digest and a [read-only verification route](FORWARD.md). The original positions, decisions and trade history remain in place. No new strategy hypothesis, fee change or promotion. Local regression cases exercise clock drift, tied receipts, gaps, revised candles, archive contention, snapshot integrity and partial evidence. These checks establish no market edge.
 
 ## TAO precision · reclaim-decimal-1
 

@@ -14,6 +14,9 @@ PRODUCTS = ('BTC-USD','ETH-USD','SOL-USD','TAO-USD','ZEC-USD')
 SUBSCRIBE = json.dumps(dict(type='subscribe', product_ids=PRODUCTS,
                             channels=['ticker','heartbeat','matches']))
 MAX_AGE = 15
+# Tolerate a small clock skew when the server runs behind the exchange, so a fresh
+# quote is not discarded (and an open position left unmanaged) over sub-second drift.
+SKEW = live_bars.SKEW
 
 
 class Ticker:
@@ -33,7 +36,7 @@ class Ticker:
             stamp = datetime.fromisoformat(msg['time'].replace('Z','+00:00'))
             seq = int(msg['sequence'])
             price,bid,ask,size = (float(msg[k]) for k in ('price','best_bid','best_ask','last_size'))
-            if (stamp.tzinfo is None or not -2 <= now-stamp.timestamp() <= MAX_AGE
+            if (stamp.tzinfo is None or not 0<=seq<2**63 or not -SKEW <= now-stamp.timestamp() <= MAX_AGE
                     or bid > ask or not all(math.isfinite(v) and v>0 for v in (price,bid,ask,size))):
                 return None
         except (TypeError,ValueError,KeyError,OverflowError,AttributeError):
@@ -51,7 +54,7 @@ class Ticker:
     def snapshot(self, now):
         with self.lock:
             tick = self.latest
-            live = bool(tick and -2 <= now-tick['exchange'] <= MAX_AGE)
+            live = bool(tick and -SKEW <= now-tick['exchange'] <= MAX_AGE)
             return dict(live=live,tick=tick if live else None,count=self.count)
 
     def disconnect(self):
@@ -76,8 +79,8 @@ def init_crypto(db):
 def record(db,product,tick):
     bucket = int(tick['received'])//5*5
     with db:
-        db.execute('INSERT OR IGNORE INTO fast_quotes VALUES(?,?,?,?,?)',
-                   (tick['received'], product, tick['exchange'], tick['bid'], tick['ask']))
+        db.execute(live_bars.INSERT_TICK,
+                   (tick['received'], product, tick['exchange'], tick['bid'], tick['ask'], tick['sequence']))
         db.execute('INSERT OR IGNORE INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?)',
                    (bucket,product,tick['sequence'],tick['exchange'],tick['received'],
                     tick['price'],tick['size'],tick['bid'],tick['ask']))
@@ -127,7 +130,7 @@ def stream(path, tickers, heartbeats=None):
                         tick = ticker.accept(msg,now)
                         if not tick:
                             continue
-                        batch.append((now,product,tick['exchange'],tick['bid'],tick['ask']))
+                        batch.append((now,product,tick['exchange'],tick['bid'],tick['ask'],tick['sequence']))
                         last_good = time.monotonic()
                         if last_good-started>30:
                             delay = 1
@@ -144,6 +147,6 @@ def stream(path, tickers, heartbeats=None):
         except Exception as exc:
             for ticker in tickers.values():
                 ticker.disconnect()
-            print('Coinbase ticker retry',type(exc).__name__,delay,flush=True)
+            print('Coinbase ticker retry',getattr(exc,'sqlite_errorname',type(exc).__name__),delay,flush=True)
             time.sleep(delay)
             delay = min(60,2*delay)

@@ -77,6 +77,30 @@ class Paper(unittest.TestCase):
         p.step(self.db,T+93)
         self.assertEqual(len(p.records(self.db,'1')),len(p.PRODUCTS))
 
+    def test_stop_fires_when_server_clock_lags_exchange(self):
+        # A quote whose exchange time is slightly ahead of receipt (server clock behind
+        # the exchange) must still manage an open position, not be silently dropped.
+        p.step(self.db, T+1)
+        quote(self.db, SOL, T+6)
+        p.step(self.db, T+8)
+        self.assertEqual(self.row(SOL)['state'], 'open')
+        stop = self.row(SOL)['stop']
+        quote(self.db, SOL, T+20, stop-1, lag=-0.05)
+        p.step(self.db, T+21)
+        r = self.row(SOL)
+        self.assertEqual(r['state'], 'closed')
+        self.assertEqual(r['reason'], 'stop')
+
+    def test_skew_does_not_extend_entry_age_or_allow_backdating(self):
+        p.step(self.db,T+1)
+        quote(self.db,BTC,T+.99,lag=-1)
+        quote(self.db,BTC,T+2,lag=-2)
+        p.step(self.db,T+7.1)
+        self.assertEqual(self.row()['state'],'waiting')
+        quote(self.db,BTC,T+8,lag=-.1)
+        p.step(self.db,T+9)
+        self.assertEqual(self.row()['at'],T+8)
+
     def test_restart_and_actual_bid_gap(self):
         p.step(self.db,T+1)
         quote(self.db,SOL,T+6)

@@ -106,3 +106,127 @@ class Benchmarks(unittest.TestCase):
         with self.db:
             bench.archive(self.db,T+8*DAY,('paper20',))
         self.assertEqual(bench.tape(self.db,trade,0)['rows'],[])
+
+    def tick(self, seq, second, exchange, bid):
+        from btc_stream import record
+        record(self.db,BTC,dict(sequence=seq,received=T+second,exchange=T+exchange,
+                                price=bid,size=1,bid=bid,ask=bid+.02))
+
+    def waiting(self):
+        return dict(bar=T,seen=T+1,pair=BTC,rule='1m breakout',distance=1,state='waiting',
+                    hold=900,range15=1,support=95,version=paper.timing.VERSION)
+
+    def test_skew_reversal_restart_and_shared_evidence(self):
+        import json
+        from trial24 import follow
+        books = ('paper20','paper21')
+        self.tick(1,2,1.95,100)
+        self.tick(2,3,4.90,100.25)
+        for book in books:
+            with self.db:
+                paper.advance(self.db,self.waiting(),T+3,book)
+        paper.init_paper(self.db)
+        self.tick(3,3.5,3.45,98)
+        self.tick(4,4,3.95,104)
+        for book in books:
+            with self.db:
+                row = paper.records(self.db,"state='open'",book=book)[0]
+                paper.advance(self.db,row,T+4,book)
+            self.assertEqual((row['reason'],row['quote_count'],row['exit']),('stop',3,98))
+        follow(self.db,T+4,paper.quote_rows,60)
+        trial = json.loads(self.db.execute("SELECT payload FROM exit_trials").fetchone()[0])
+        self.assertEqual({a['exit_sequence'] for a in trial['arms'].values()},{3})
+        self.assertEqual(bench.verify(self.db,row)['status'],'incomplete')
+        with self.db:
+            bench.archive(self.db,T+20,books)
+        self.assertEqual([q[4] for q in bench.tape(self.db,row,0)['rows']],[1,2,3])
+        self.assertEqual(bench.verify(self.db,row)['status'],'verified')
+        self.assertEqual(bench.verify(self.db,dict(row,net=5))['status'],'mismatch')
+        with self.db:
+            self.db.execute('UPDATE tape_ticks SET ask=ask+.01 WHERE sequence=2')
+        self.assertEqual(bench.verify(self.db,row)['status'],'mismatch')
+        with self.db:
+            self.db.execute('DELETE FROM tape_ticks WHERE sequence=2')
+        self.assertEqual(bench.verify(self.db,row)['status'],'incomplete')
+
+    def test_skewed_stop_and_equal_clocks_paginate(self):
+        import live_bars
+        row = self.waiting()
+        self.tick(1,2,2.05,100)
+        with self.db:
+            paper.advance(self.db,row,T+2,'paper20')
+        # Same receipt and exchange clocks, including a tie across worker cycles.
+        batch = [(T+2,BTC,T+2.05,100,100.02,i) for i in range(2,1001)]
+        live_bars.flush(self.db,batch,T+2)
+        with self.db:
+            paper.advance(self.db,row,T+2,'paper20')
+        self.assertEqual(paper.records(self.db,'1',book='paper20')[0]['sequence'],1000)
+        self.tick(1001,2,2.05,98)
+        self.tick(1002,2,2.05,103)
+        with self.db:
+            paper.advance(self.db,row,T+3,'paper20')
+            bench.archive(self.db,T+22,('paper20',))
+        self.assertEqual((row['reason'],row['quote_count']),('stop',1001))
+        first = bench.tape(self.db,row,0)
+        self.assertEqual(len(first['rows']),1000)
+        second = bench.tape(self.db,row,first['after'])
+        self.assertEqual(second['rows'][0][4],1001)
+        self.assertIsNone(second['after'])
+        self.assertEqual(bench.verify(self.db,row)['status'],'verified')
+
+    def test_guardrails_and_benchmark_mark(self):
+        beat = {}
+        bench.capture(self.db,T-20,beat,paper.records)
+        self.tick(1,6,8.01,95)
+        self.tick(2,7,1.95,95)
+        self.tick(3,8,10,100)
+        self.tick(4,9,10,100.5)
+        self.tick(3,10,10,90)
+        self.tick(5,11,10,104)
+        row = self.waiting()
+        with self.db:
+            paper.advance(self.db,row,T+11,'paper20')
+        bench.capture(self.db,T+20,beat,paper.records,('paper20',))
+        self.assertEqual(self.db.execute('SELECT bid FROM marks25').fetchone()[0],100)
+        self.assertEqual((row['reason'],row['quote_count'],row['entry_sequence']),('target',3,3))
+        self.assertEqual(bench.verify(self.db,row)['status'],'verified')
+        result = paper.report(self.db,f'build=20&bar={T}&verify=1',T+21,0)
+        self.assertTrue(all(result['checks'].values()))
+
+    def test_fee_floor_and_timeout_replay(self):
+        for seq,bid,expected in [(1,101.5,'trail'),(10,100,'timeout')]:
+            with self.subTest(expected=expected):
+                row = self.waiting()
+                self.tick(seq,2,1.9,100)
+                self.tick(seq+1,3,2.9,bid)
+                self.tick(seq+2,4,3.9,100)
+                row['hold'] = 2
+                with self.db:
+                    paper.advance(self.db,row,T+4,'paper20')
+                    bench.archive(self.db,T+22,('paper20',))
+                self.assertEqual(row['reason'],expected)
+                self.assertEqual(bench.verify(self.db,row)['status'],'verified')
+                with self.db:
+                    for table in ('fast_ticks','crypto_quotes','tape_ticks','paper20'):
+                        self.db.execute('DELETE FROM '+table)
+
+    def test_legacy_position_can_close_without_rewriting_earlier_trades(self):
+        row = self.waiting()
+        paper.enter(self.db,row,(T+2,T+1.95,100,100.02),T+2,'paper20')
+        row.pop('sequence')
+        row.pop('entry_sequence')
+        with self.db:
+            paper.save(self.db,row,'paper20')
+            self.db.execute('INSERT INTO fast_quotes VALUES(?,?,?,?,?)',(T+3,BTC,T+2.95,100,100.02))
+            self.db.execute('INSERT INTO tape25 VALUES(?,?,?,?,?)',(BTC,T+2,T+1.95,100,100.02))
+        paper.init_paper(self.db)
+        self.tick(10,4,4.05,98)
+        with self.db:
+            paper.advance(self.db,row,T+5,'paper20')
+            bench.archive(self.db,T+20,('paper20',))
+        self.assertEqual((row['reason'],row['quote_count']),('stop',3))
+        self.assertEqual(bench.verify(self.db,row)['status'],'legacy')
+        self.assertEqual([q[4] for q in bench.tape(self.db,row,0)['rows']],[None,None,10])
+        with self.db:
+            bench.archive(self.db,T+8*DAY,('paper20',))
+        self.assertEqual(bench.tape(self.db,row,0)['rows'],[])

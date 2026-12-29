@@ -1,5 +1,8 @@
 """Same-entry counterfactual exits. No access to portfolio budgets or sizing."""
 import json
+from contextlib import closing
+
+import live_bars
 
 HORIZONS = (3600, 7200, 14400)
 NAMES = ('1h', '2h', '4h', 'trail', 'volatility', 'structure')
@@ -29,16 +32,19 @@ def start(db, row, book):
     arms['volatility'] = dict(base, target=max(floor, row['entry']+1.5*row['range15']))
     support = row['support']
     arms['structure'] = dict(base, stop=max(row['stop'],support) if support < row['entry_bid'] else row['stop'])
-    trial.update(book=book, arms=arms, high=row['entry'], low=row['entry_bid'])
+    trial.update(book=book, sequence=row.get('sequence'), arms=arms, high=row['entry'], low=row['entry_bid'])
     persist(db, trial)
 
 
 def advance(trial, quotes, ttl):
     """Consume each observed bid once. Stops precede targets and timeouts."""
     updated = False
-    for stamp, exchange, bid, ask in quotes:
-        if exchange <= trial['exchange']:
+    for quote in quotes:
+        stamp, exchange, bid, ask = quote[:4]
+        sequence = quote[4] if len(quote)>4 else None
+        if not live_bars.advances(trial,stamp,exchange,sequence):
             continue
+        trial['sequence'] = sequence
         updated = True
         trial.update(last=stamp, exchange=exchange, high=max(trial['high'],bid),
                      low=min(trial['low'],bid), gap=trial['gap'] or stamp-trial['last']>ttl)
@@ -61,7 +67,7 @@ def advance(trial, quotes, ttl):
             else:
                 continue
             costs = (bid+entry)*size*trial['rate']
-            arm.update(out=stamp, exit=bid, exit_ask=ask, exit_exchange=exchange,
+            arm.update(out=stamp, exit=bid, exit_ask=ask, exit_exchange=exchange, exit_sequence=sequence,
                        reason=reason, gap=trial['gap'], costs=costs, net=(bid-entry)*size-costs,
                        mfe=(trial['high']-entry)*size, mae=(trial['low']-entry)*size)
         if all('out' in arm for arm in trial['arms'].values()):
@@ -71,12 +77,16 @@ def advance(trial, quotes, ttl):
 
 def follow(db, now, quote_rows, ttl):
     rows = db.execute("SELECT payload FROM exit_trials WHERE done=0").fetchall()
-    with db:
-        for payload, in rows:
-            trial = json.loads(payload)
-            quotes = quote_rows(db, trial['pair'], trial['last'], now)
+    # Only the research worker updates these rows. Finish reads before taking the write lock.
+    changed = []
+    for payload, in rows:
+        trial = json.loads(payload)
+        with closing(quote_rows(db,trial['pair'],trial['last'],now,trial.get('sequence'))) as quotes:
             if advance(trial, quotes, ttl):
-                persist(db, trial)
+                changed.append(trial)
+    with db:
+        for trial in changed:
+            persist(db, trial)
 
 
 def comparisons(db, book, rows, trades):

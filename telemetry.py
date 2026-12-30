@@ -17,15 +17,26 @@ def decisions(db, now, book):
     interval = paper.interval(book)
     pairs = paper.products_for(book)
     end = int((now - paper.GRACE) // interval) * interval
-    rows = [r for r in paper.records(db, 'bar>? AND bar<=?', (end-3600, end), book)
-            if r.get('version') == timing.VERSION and r['pair'] in pairs]
-    times = timing.distribution([(r['seen']-r['bar'])*1000 for r in rows if 'regime' in r])
-    waits = [r['seen']-r['bar'] for r in rows if r['state']=='missed window' and 'seen' in r]
+    rows = db.execute(f"""SELECT bar,pair,state,json_type(payload,'$.regime'),payload -> '$.seen'
+        FROM {book} WHERE bar>? AND bar<=? AND json_extract(payload,'$.version')=?""",
+        (end-3600,end,timing.VERSION))
+    delays, waits = [], []
+    count = missed = gaps = 0
+    for bar,pair,state,regime,seen in rows:
+        if pair not in pairs:
+            continue
+        count += 1
+        if regime is not None:
+            delays.append((timing.timestamp(seen)-bar)*1000)
+        if state=='missed window':
+            missed += 1
+            if seen is not None:
+                waits.append(timing.timestamp(seen)-bar)
+        gaps += state=='data gap'
+    times = timing.distribution(delays)
     return dict(event='lb_latency', max_missed_delay_s=round(max(waits),3) if waits else None, book=book, samples=times['n'], median_ms=times['median'],
                 p95_ms=times['p95'], p99_ms=times['p99'],
-                missed=sum(r['state']=='missed window' for r in rows),
-                data_gaps=sum(r['state']=='data gap' for r in rows),
-                absent=len(pairs)*(3600//interval)-len(rows))
+                missed=missed, data_gaps=gaps, absent=len(pairs)*(3600//interval)-count)
 
 
 def candles(db, now):

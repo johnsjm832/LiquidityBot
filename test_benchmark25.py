@@ -230,3 +230,19 @@ class Benchmarks(unittest.TestCase):
         with self.db:
             bench.archive(self.db,T+8*DAY,('paper20',))
         self.assertEqual(bench.tape(self.db,row,0)['rows'],[])
+
+    def test_archive_keeps_sequence_order_at_retention_boundary(self):
+        with self.db:
+            paper.save(self.db,dict(pair=BTC,bar=T,at=T,state='open',quote_count=1),'paper20')
+            # Sparse row IDs simulate a tape at the retention cutoff without 500k inserts.
+            self.db.executemany("INSERT INTO tape_ticks VALUES(?,?,?,?,?,?)",
+                                [(BTC,T-3,T-3,99,100,1),(BTC,T-2,T-2,99,100,2)])
+            self.db.execute("INSERT INTO tape_ticks(rowid,pair,received,exchange,bid,ask,sequence) "
+                            "VALUES(500000,?,?,?,?,?,?)",(BTC,T-1,T-1,99,100,3))
+            self.db.executemany("INSERT INTO fast_ticks VALUES(?,?,?,?,?,?)",
+                                [(T,BTC,T,103,104,5),(T,ETH,T,105,106,7),
+                                 (T,BTC,T,100,101,4),(T,BTC,T-6,98,99,6)])
+            bench.archive(self.db,T+20,('paper20',))
+            bench.archive(self.db,T+21,('paper20',))
+        self.assertEqual(self.db.execute("SELECT rowid,sequence FROM tape_ticks ORDER BY rowid").fetchall(),
+                         [(500000,3),(500001,4),(500002,5)])

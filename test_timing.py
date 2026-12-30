@@ -119,6 +119,31 @@ class Timing(unittest.TestCase):
         self.assertEqual((row['bar'],row['rule'],row['hold']),(t,'1m breakout',900))
         self.assertFalse(paper.records(self.db,'1'))
 
+    def test_read_only_six_bars_of_longest_due_clock(self):
+        self.db.executemany('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+            [(T+i*60,BTC,100,101,99,100,1) for i in range(-360,61)])
+        for size in (1,5,15,60):
+            with self.subTest(size=size):
+                bar = T+size*60
+                stamps = []
+                def track(cursor,row):
+                    stamps.append(row[0])
+                    return row
+                self.db.row_factory = track
+                self.assertEqual(timing.candidate(self.db,BTC,bar,'up'),dict(state='no setup'))
+                self.assertEqual(stamps,list(range(bar-6*size*60,bar,60)))
+
+    def test_gap_blocks_only_the_clocks_that_need_it(self):
+        self.db.executemany('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+            [(T-i*60,BTC,100,101,99,100,1) for i in range(2,361) if i!=7])
+        self.db.execute('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+                        (T-60,BTC,100,103,99,102,5))
+        row = timing.candidate(self.db,BTC,T,'up')
+        self.assertEqual(row['rule'],'1m breakout')
+        self.assertEqual(timing.candidate(self.db,BTC,T,'down')['state'],'BTC down')
+        self.db.execute('UPDATE crypto_minutes SET v=0 WHERE stamp=?',(T-6*60,))
+        self.assertEqual(timing.candidate(self.db,BTC,T,'up'),dict(state='no setup'))
+
     def test_larger_clocks(self):
         for size,rule in [(5,'5m sweep'),(15,'15m retest'),(60,'1h breakout')]:
             with self.db:
@@ -197,3 +222,26 @@ class Timing(unittest.TestCase):
             paper.step(self.db,T+6,book)
             self.assertFalse(paper.due(self.db,book,T+7))
             self.assertTrue(paper.due(self.db,book,T+paper.interval(book)))
+
+    def test_projected_diagnostics_preserve_windows_and_trade_arithmetic(self):
+        start = T-86400
+        with self.db:
+            for bar, state, extra in [
+                    (start-60,'closed',{}), (start,'data gap',{}),
+                    (T-120,'closed',dict(regime='range',seen=T-119.75,at=T-118.75,
+                                         net=1.234567891234567,spread_cost=.045,double_fee_net=-2.34)),
+                    (T-60,'open',dict(regime='up',seen=T-59.25,at=T-57.25)),
+                    (T,'expired',dict(version='legacy'))]:
+                row = dict(pair=BTC,bar=bar,state=state,version=timing.VERSION)
+                row.update(extra)
+                paper.save(self.db,row,'paper20')
+            for i,status in enumerate(['confirmed','stream','corrected','repaired','empty','gap']):
+                self.db.execute("INSERT INTO minute_audit(stamp,product,delay,status) VALUES(?,?,?,?)",
+                                (start+i*60,BTC,i+.5,status))
+        result = timing.diagnostics(self.db,T,paper.records,'paper20')
+        self.assertEqual((result['closed'],result['missed'],result['repairs']),(1,1,2))
+        self.assertEqual(result['decision'],timing.distribution([.25,.75]))
+        self.assertEqual(result['fill'],timing.distribution([1.25,2.75]))
+        self.assertEqual(result['close'],timing.distribution([.5,1.5,2.5]))
+        self.assertEqual((result['net'],result['stressed'],result['spreads']),
+                         (1.234567891234567,-2.34,.045))

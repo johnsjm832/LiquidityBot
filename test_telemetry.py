@@ -196,3 +196,25 @@ class Telemetry(unittest.TestCase):
         issue = 'Build 24 '+BTC+' unfinished trial without a recent quote'
         self.assertIn(issue,health['alerts'])
         self.assertEqual(telemetry.evidence(issue,health,metrics),dict(last_quote_age_s=190))
+
+    def test_projected_decisions_preserve_pair_version_and_delay_precision(self):
+        seen = T+.1234567
+        with self.db:
+            for pair,version in [(BTC,timing.VERSION),('TAO-USD',timing.VERSION),('ETH-USD','old')]:
+                paper.save(self.db,dict(pair=pair,bar=T,state='no setup',regime='range',
+                                        seen=seen,version=version),'paper20')
+            for bar,fields in [(T-60,{}),(T-120,dict(seen=T-114.3245))]:
+                paper.save(self.db,dict(pair=BTC,bar=bar,state='missed window',
+                                        version=timing.VERSION,**fields),'paper20')
+        metric = telemetry.decisions(self.db,T+5,'paper20')
+        self.assertEqual((metric['samples'],metric['absent'],metric['missed']),(1,177,2))
+        self.assertEqual(metric['median_ms'],round((seen-T)*1000,3))
+        self.assertEqual(metric['max_missed_delay_s'],round((T-114.3245)-(T-120),3))
+
+    def test_integer_latency_keeps_wire_type(self):
+        with self.db:
+            paper.save(self.db,dict(bar=T,pair=BTC,seen=T+1,version=timing.VERSION,
+                                    state='no setup',regime='range'),'paper20')
+        metric = telemetry.decisions(self.db,T+5,'paper20')
+        self.assertIs(type(metric['p95_ms']),int)
+        self.assertEqual(metric['p95_ms'],1000)

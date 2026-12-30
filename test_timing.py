@@ -197,3 +197,26 @@ class Timing(unittest.TestCase):
             paper.step(self.db,T+6,book)
             self.assertFalse(paper.due(self.db,book,T+7))
             self.assertTrue(paper.due(self.db,book,T+paper.interval(book)))
+
+    def test_projected_diagnostics_preserve_windows_and_trade_arithmetic(self):
+        start = T-86400
+        with self.db:
+            for bar, state, extra in [
+                    (start-60,'closed',{}), (start,'data gap',{}),
+                    (T-120,'closed',dict(regime='range',seen=T-119.75,at=T-118.75,
+                                         net=1.234567891234567,spread_cost=.045,double_fee_net=-2.34)),
+                    (T-60,'open',dict(regime='up',seen=T-59.25,at=T-57.25)),
+                    (T,'expired',dict(version='legacy'))]:
+                row = dict(pair=BTC,bar=bar,state=state,version=timing.VERSION)
+                row.update(extra)
+                paper.save(self.db,row,'paper20')
+            for i,status in enumerate(['confirmed','stream','corrected','repaired','empty','gap']):
+                self.db.execute("INSERT INTO minute_audit(stamp,product,delay,status) VALUES(?,?,?,?)",
+                                (start+i*60,BTC,i+.5,status))
+        result = timing.diagnostics(self.db,T,paper.records,'paper20')
+        self.assertEqual((result['closed'],result['missed'],result['repairs']),(1,1,2))
+        self.assertEqual(result['decision'],timing.distribution([.25,.75]))
+        self.assertEqual(result['fill'],timing.distribution([1.25,2.75]))
+        self.assertEqual(result['close'],timing.distribution([.5,1.5,2.5]))
+        self.assertEqual((result['net'],result['stressed'],result['spreads']),
+                         (1.234567891234567,-2.34,.045))

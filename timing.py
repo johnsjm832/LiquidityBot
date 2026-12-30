@@ -10,12 +10,15 @@ VERSION = 'stream-1'
 
 def candidate(db, pair, bar, trend):
     # Prefer the longest qualifying clock. Every test uses fully closed bars.
-    rows = db.execute("""SELECT stamp,o,h,l,c,v FROM crypto_minutes
-            WHERE stamp>=? AND stamp<? AND product=? AND v>0 ORDER BY stamp""",
-            (bar-6*3600,bar,pair)).fetchall()
+    rows = None
     for size,name in zip((60,15,5,1),reversed(RULES[pair])):
         if bar%(size*60):
             continue
+        if rows is None:
+            # Six bars of the longest clock due cover every shorter fallback.
+            rows = db.execute("""SELECT stamp,o,h,l,c,v FROM crypto_minutes
+                WHERE stamp>=? AND stamp<? AND product=? AND v>0 ORDER BY stamp""",
+                (bar-6*size*60,bar,pair)).fetchall()
         data = rows[-6*size:]
         if len(data)!=6*size or any(r[0]!=bar-(len(data)-i)*60 for i,r in enumerate(data)):
             continue

@@ -119,6 +119,31 @@ class Timing(unittest.TestCase):
         self.assertEqual((row['bar'],row['rule'],row['hold']),(t,'1m breakout',900))
         self.assertFalse(paper.records(self.db,'1'))
 
+    def test_read_only_six_bars_of_longest_due_clock(self):
+        self.db.executemany('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+            [(T+i*60,BTC,100,101,99,100,1) for i in range(-360,61)])
+        for size in (1,5,15,60):
+            with self.subTest(size=size):
+                bar = T+size*60
+                stamps = []
+                def track(cursor,row):
+                    stamps.append(row[0])
+                    return row
+                self.db.row_factory = track
+                self.assertEqual(timing.candidate(self.db,BTC,bar,'up'),dict(state='no setup'))
+                self.assertEqual(stamps,list(range(bar-6*size*60,bar,60)))
+
+    def test_gap_blocks_only_the_clocks_that_need_it(self):
+        self.db.executemany('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+            [(T-i*60,BTC,100,101,99,100,1) for i in range(2,361) if i!=7])
+        self.db.execute('INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+                        (T-60,BTC,100,103,99,102,5))
+        row = timing.candidate(self.db,BTC,T,'up')
+        self.assertEqual(row['rule'],'1m breakout')
+        self.assertEqual(timing.candidate(self.db,BTC,T,'down')['state'],'BTC down')
+        self.db.execute('UPDATE crypto_minutes SET v=0 WHERE stamp=?',(T-6*60,))
+        self.assertEqual(timing.candidate(self.db,BTC,T,'up'),dict(state='no setup'))
+
     def test_larger_clocks(self):
         for size,rule in [(5,'5m sweep'),(15,'15m retest'),(60,'1h breakout')]:
             with self.db:

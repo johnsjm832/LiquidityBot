@@ -130,11 +130,39 @@ class Journal(unittest.TestCase):
         self.addCleanup(cleanup)
         return target
 
+    def test_reject_unknown_table_without_printing_private_names(self):
+        self.db.execute('CREATE TABLE private_example (x TEXT)')
+        with patch('telemetry.emit') as emit, self.assertRaises(ValueError):
+            migration.transfer(self.db, None)
+        emit.assert_called_once_with('lb_import_check',level='error',check='tables',
+                                     missing=[],unexpected_count=1)
+
+    def test_mismatch_never_logs_original_values_or_promotes(self):
+        target = self.pg_target()
+        seed(self.db)
+        with self.db:
+            self.db.execute("INSERT INTO notes VALUES ('n',1,'private body')")
+        actual = migration.read_pg
+        def changed(pg, name, query):
+            for row in actual(pg,name,query):
+                yield (row[0],row[1],'different body',row[3]) if name=='notes' else row
+        with patch('migration.read_pg',changed), patch('telemetry.emit') as emit:
+            with self.assertRaises(ValueError):
+                migration.migrate(target)
+        emit.assert_called_once_with('lb_import_check',level='error',check='content',
+                                     table='notes',column='body',offset=0,
+                                     sqlite_type='str',postgres_type='str')
+        self.assertFalse(self.path.with_suffix('.postgres').exists())
+        with target.open() as pg:
+            self.assertIsNone(pg.execute("SELECT to_regclass('notes')").fetchone()[0])
+
     def test_atomic_migration_and_recovery(self):
         target = self.pg_target()
         seed(self.db)
         with self.db:
             self.db.execute("INSERT INTO notes VALUES ('n',1,'line 1'||char(10)||'é')")
+            self.db.executemany('INSERT INTO sessions VALUES (?,?)',
+                                [(k,'{}') for k in ('A-b','a','A','a_B','z','é')])
             self.db.execute("INSERT INTO events VALUES (96,'n',1,'k','{}')")
             self.db.execute("INSERT INTO tape_ticks VALUES ('p',1.000000000000001,1,3,4,9007199254740993)")
             self.db.execute("DROP TABLE kraken_shadow")

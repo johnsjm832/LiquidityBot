@@ -134,6 +134,9 @@ class Telemetry(unittest.TestCase):
         self.assertIn('Archive worker stale', health['alerts'])
         self.assertIn('paper18 '+BTC+' open position without a recent quote', health['alerts'])
         self.assertEqual(health['archive_age_s'], 420)
+        self.assertEqual(health['open_positions']['paper18'],1)
+        self.assertEqual(health['open_positions']['paper23hour'],0)
+        self.assertEqual(sum(health['open_positions'].values()),1)
 
     def test_deployment_waits_for_post_start_window_and_emits_once(self):
         output = StringIO()

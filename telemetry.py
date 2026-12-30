@@ -56,9 +56,9 @@ def candles(db, now):
                    unaudited=15-n, gaps=gaps, empty=empty, repairs=repairs)
 
 
-def stalled_positions(db, now, limit=120):
+def position_health(db, now, limit=120):
     """A quiet market or a stuck worker can leave an exit without a recent bid."""
-    stalled = {}
+    stalled, counts = {}, {}
     def check(label, row):
         last = row.get('last',row.get('at'))
         if last is not None and now-last>limit:
@@ -66,11 +66,13 @@ def stalled_positions(db, now, limit=120):
             stalled[key] = max(stalled.get(key,0),int(now-last))
 
     for book in paper.BOOKS + paper.challengers.BOOKS:
-        for row in paper.records(db, "state='open'", book=book):
+        rows = paper.records(db, "state='open'", book=book)
+        counts[book] = len(rows)
+        for row in rows:
             check(book,row)
     for payload, in db.execute("SELECT payload FROM exit_trials WHERE done=0"):
         check('Build 24',json.loads(payload))
-    return stalled
+    return stalled, counts
 
 
 def window(db, now):
@@ -163,7 +165,7 @@ def sample(app, now, started):
                 alerts.append('Benchmark sampling stale')
         feeds = list(candles(db, now))
         check = window(db, now)
-        stalled = stalled_positions(db, now)
+        stalled, positions = position_health(db, now)
     for label in stalled:
         item = 'unfinished trial' if label.startswith('Build 24 ') else 'open position'
         alerts.append(f'{label} {item} without a recent quote')
@@ -184,7 +186,7 @@ def sample(app, now, started):
                 backend='postgres' if pg else 'sqlite',db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
                 ws_age_s=age, stale_pairs=[p for p,a in ages.items() if a>=90],
                 paper_age_s=int(max(0, now-(app.paper_beat['at'] or started))),
-                archive_age_s=archive_age,cleanup_error=archive.get('cleanup_error'),stalled=stalled,
+                archive_age_s=archive_age,cleanup_error=archive.get('cleanup_error'),stalled=stalled,open_positions=positions,
                 collector_age_s=int(max(0, now-app.heartbeat['at'])),
                 window=check), books+research+feeds
 

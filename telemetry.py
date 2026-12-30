@@ -1,10 +1,10 @@
 """Read-only operational diagnostics outside the paper decision worker."""
+import journal
 from contextlib import closing
 import json
 import os
 from pathlib import Path
 import shutil
-import sqlite3
 import time
 
 from btc_stream import PRODUCTS
@@ -17,8 +17,9 @@ def decisions(db, now, book):
     interval = paper.interval(book)
     pairs = paper.products_for(book)
     end = int((now - paper.GRACE) // interval) * interval
-    rows = db.execute(f"""SELECT bar,pair,state,json_type(payload,'$.regime'),payload -> '$.seen'
-        FROM {book} WHERE bar>? AND bar<=? AND json_extract(payload,'$.version')=?""",
+    regime_field, seen_field, at_field, version_field = journal.fields(db)
+    rows = db.execute(f"""SELECT bar,pair,state,{regime_field},{seen_field}
+        FROM {book} WHERE bar>? AND bar<=? AND {version_field}=?""",
         (end-3600,end,timing.VERSION))
     delays, waits = [], []
     count = missed = gaps = 0
@@ -46,7 +47,8 @@ def candles(db, now):
     counts = dict(db.execute('''SELECT product,count(*) FROM crypto_minutes
         WHERE stamp>=? AND stamp<? AND v>0 GROUP BY product''', bounds))
     audit = {p: (n,g,e,r) for p,n,g,e,r in db.execute('''SELECT product,count(*),
-        sum(status='gap'),sum(status='empty'),sum(status IN ('repaired','corrected'))
+        count(*) FILTER (WHERE status='gap'),count(*) FILTER (WHERE status='empty'),
+        count(*) FILTER (WHERE status IN ('repaired','corrected'))
         FROM minute_audit WHERE stamp>=? AND stamp<? GROUP BY product''', bounds)}
     for pair in PRODUCTS:
         n, gaps, empty, repairs = audit.get(pair, (0,0,0,0))
@@ -114,13 +116,15 @@ def evidence(issue, health, metrics):
 
 
 def sample(app, now, started):
-    path = Path(app.db).resolve()
+    pg = isinstance(app.db,journal.Postgres)
+    path = app.db.path if pg else Path(app.db).resolve()
     disk = shutil.disk_usage(path.parent)
-    size = path.stat().st_size
-    try:
-        size += Path(str(path)+'-wal').stat().st_size
-    except FileNotFoundError:
-        pass
+    if not pg:
+        size = path.stat().st_size
+        try:
+            size += Path(str(path)+'-wal').stat().st_size
+        except FileNotFoundError:
+            pass
     alerts = []
     ages = {p:max(0, int(now-app.ws_beats.get(p, started))) for p in PRODUCTS}
     age = max(ages.values())
@@ -140,10 +144,12 @@ def sample(app, now, started):
         alerts.append('Snapshot failed')
     if disk.free <= .2*disk.total:
         alerts.append('Volume at least 80% full')
-    if disk.free < size*1.1:
-        alerts.append('Low snapshot headroom')
-
-    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True, timeout=1)) as db:
+    with closing(journal.connect(app.db, readonly=True, timeout=1)) as db:
+        if pg:
+            size = db.execute("SELECT pg_database_size(current_database())").fetchone()[0]
+            db.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        if disk.free < size*1.1:
+            alerts.append('Low snapshot headroom')
         books = [decisions(db, now, b) for b in paper.BOOKS]
         research = []
         if hasattr(app,'research_beat'):
@@ -175,7 +181,7 @@ def sample(app, now, started):
             alerts.append(f['pair']+' stream gaps')
     warming = len(app.ws_beats)<len(PRODUCTS) and now-started<90
     return dict(event='lb_health', at=int(now), warming=warming, alerts=alerts, active=len(alerts),
-                db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
+                backend='postgres' if pg else 'sqlite',db_mb=round(size/1e6,2), free_mb=round(disk.free/1e6,2),
                 ws_age_s=age, stale_pairs=[p for p,a in ages.items() if a>=90],
                 paper_age_s=int(max(0, now-(app.paper_beat['at'] or started))),
                 archive_age_s=archive_age,cleanup_error=archive.get('cleanup_error'),stalled=stalled,

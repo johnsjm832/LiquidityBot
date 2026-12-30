@@ -1,4 +1,5 @@
 """Collect closed morning candles. Only data endpoints, never broker orders."""
+import journal
 import json
 import os
 from pathlib import Path
@@ -105,7 +106,7 @@ def capture(db,symbol,day,count,*,received=None):
         raise ValueError('invalid candle')
     key = str(day)+' '+symbol
     with db:
-        db.execute('BEGIN IMMEDIATE')
+        journal.write_lock(db)
         sessions = {k:json.loads(v) for k,v in db.execute(
             'SELECT id,payload FROM sessions WHERE id LIKE ?', (str(day)+' %',))}
         old = sessions.get(key)
@@ -179,7 +180,7 @@ def readiness(status, rows, heartbeat, now):
 
 
 def collect(path,status,heartbeat):
-    db = sqlite3.connect(path)
+    db = journal.connect(path)
     done = {}
     last_error = {}
     backed_up = None
@@ -207,11 +208,13 @@ def collect(path,status,heartbeat):
         heartbeat['at'] = int(time.time())
         if now.timestamp() >= start(day)+9300 and backed_up!=day:
             try:
-                snapshot(db, Path(path).parent/'shadow-recovery', day)
+                folder = (path.path.parent/'postgres-recovery' if isinstance(path,journal.Postgres)
+                          else Path(path).parent/'shadow-recovery')
+                snapshot(db, folder, day)
                 status['Backup'] = 'Local snapshot verified · '+str(day)
                 print(status['Backup'],flush=True)
                 backed_up = day
-            except (OSError,sqlite3.Error) as exc:
+            except (OSError,ValueError,*journal.ERRORS) as exc:
                 status['Backup'] = 'Failed · '+type(exc).__name__
                 print(status['Backup'],flush=True)
         time.sleep(60)

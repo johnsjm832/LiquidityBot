@@ -1,4 +1,5 @@
 """Read-only portfolio scoring and deterministic forward quote benchmarks."""
+import journal
 from collections import Counter
 import hashlib
 import json
@@ -47,13 +48,23 @@ def archive(db, now, books):
     # sequence ties in a temporary B-tree. Unary + leaves the text key intact.
     for pair,lo,hi in intervals:
         for source, dest, extra in (('fast_ticks','tape_ticks',',sequence'),('fast_quotes','tape25','')):
-            db.execute(f"""INSERT OR IGNORE INTO {dest}
+            db.execute(f"""INSERT INTO {dest}(pair,received,exchange,bid,ask{extra})
                 SELECT product,received,exchange,bid,ask{extra} FROM {source}
-                WHERE +product=? AND received BETWEEN ? AND ? AND {live_bars.FRESH}
-                ORDER BY received,product{extra}""",(pair,lo,hi))
+                WHERE {'' if isinstance(db,journal.Session) else '+'}product=? AND received BETWEEN ? AND ? AND {live_bars.FRESH}
+                ORDER BY received,product{extra} ON CONFLICT DO NOTHING""",(pair,lo,hi))
     for table in ('tape25','tape_ticks'):
         db.execute(f"DELETE FROM {table} WHERE received<?",(now-7*DAY,))
     # Legacy quotes age out first. Do not migrate or rewrite the existing journal.
+    if isinstance(db, journal.Session):
+        # PostgreSQL consumes identities on conflicts. Bound by real rows, never sequence gaps.
+        for table, limit in (('tape_ticks',500000),('tape25',None)):
+            if limit is None:
+                if not db.execute('SELECT 1 FROM tape25 LIMIT 1').fetchone():
+                    break
+                limit = 500000-db.execute('SELECT count(*) FROM tape_ticks').fetchone()[0]
+            db.execute(f'''DELETE FROM {table} WHERE rowid <=
+                (SELECT rowid FROM {table} ORDER BY rowid DESC LIMIT 1 OFFSET ?)''',(limit,))
+        return
     db.execute("DELETE FROM tape_ticks WHERE rowid <= (SELECT max(rowid) FROM tape_ticks)-500000")
     if db.execute("SELECT 1 FROM tape25 LIMIT 1").fetchone():
         remaining = 500000 - db.execute("SELECT count(*) FROM tape_ticks").fetchone()[0]
@@ -77,7 +88,7 @@ def observations(db, trade, after=0):
         WHERE pair=? AND received BETWEEN ? AND ? AND (received,sequence)>(?,?)
         UNION ALL SELECT received,exchange,bid,ask,NULL FROM tape25
         WHERE pair=? AND received BETWEEN ? AND ? AND received>?
-        ORDER BY received,sequence""",args+args[:-1])
+        ORDER BY received,sequence NULLS FIRST""",args+args[:-1])
 
 
 def tape(db, trade, after):
@@ -157,7 +168,7 @@ def capture(db, now, beat, records, books=()):
     bar = int(now//60)*60
     if 'start' not in beat:
         with db:
-            db.execute('INSERT OR IGNORE INTO cohort25 VALUES(1,?)', (bar+60,))
+            db.execute('INSERT INTO cohort25 VALUES(1,?) ON CONFLICT DO NOTHING', (bar+60,))
         beat['start'] = db.execute('SELECT start FROM cohort25 WHERE id=1').fetchone()[0]
     if now < bar+20 or bar < beat['start'] or beat.get('sample') == bar:
         return
@@ -171,7 +182,7 @@ def capture(db, now, beat, records, books=()):
             received, _, bid, ask, _ = quote
             first[pair] = (bar,pair,context.get(pair),bid,ask,received)
     with db:
-        db.executemany('INSERT OR IGNORE INTO marks25 VALUES(?,?,?,?,?,?)',first.values())
+        db.executemany('INSERT INTO marks25 VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING',first.values())
         db.execute('DELETE FROM marks25 WHERE stamp<?',(bar-WINDOW,))
         archive(db,now,books)
     beat['sample'] = bar
@@ -186,7 +197,7 @@ def net_bp(ask, bid, rate):
 def passive(db, start, end, rate):
     bounds = db.execute("""SELECT min(stamp),max(stamp) FROM (
         SELECT stamp FROM marks25 WHERE stamp BETWEEN ? AND ?
-        GROUP BY stamp HAVING count(*)=?)""", (start,end,len(COMMON))).fetchone()
+        GROUP BY stamp HAVING count(*)=?) AS complete_marks""", (start,end,len(COMMON))).fetchone()
     if bounds[0] == bounds[1]:
         return None
     rows = db.execute("""SELECT a.pair,a.ask,b.bid FROM marks25 a JOIN marks25 b

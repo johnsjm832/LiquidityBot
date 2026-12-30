@@ -9,6 +9,11 @@ from uuid import uuid4
 
 import journal
 
+# Original single-market Coinbase sampler from PR 16. Archive only, no new writes.
+BTC_SAMPLES = """CREATE TABLE btc_samples (
+    second INTEGER PRIMARY KEY, sequence INTEGER, exchange REAL,
+    received REAL, price REAL, size REAL, bid REAL, ask REAL)"""
+
 # Only use definitions built from reviewed code. Never run DDL read from the volume.
 IDS = {'notes':'rowid', 'bar_log':'seq', 'events':'seq', 'tape25':'rowid', 'tape_ticks':'rowid'}
 
@@ -20,9 +25,11 @@ def reject(check, **details):
     raise ValueError(check)
 
 
-def definitions():
+def definitions(include_samples=False):
     with closing(sqlite3.connect(':memory:')) as db:
         journal.initialize(db)
+        if include_samples:
+            db.execute(BTC_SAMPLES)
         tables, indexes = {}, []
         for kind, name, sql in db.execute(
                 "SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name"):
@@ -66,9 +73,9 @@ def read_pg(pg, name, query):
 
 
 def transfer(source, pg, reverse=False):
-    tables, indexes = definitions()
     actual = {r[0] for r in source.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    tables, indexes = definitions(include_samples='btc_samples' in actual)
     additions = {'kraken_shadow','rest_observations'}
     if (actual | additions) != tables.keys():
         reject('tables', missing=sorted(tables.keys()-actual-additions),
@@ -119,6 +126,8 @@ def export_sqlite(target, dest):
     with target.open(readonly=True) as pg, pg.transaction(), dest:
         pg.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         pg.execute('SET LOCAL statement_timeout=120000')
+        if pg.execute("SELECT to_regclass('btc_samples')").fetchone()[0]:
+            dest.execute(BTC_SAMPLES)
         transfer(dest, pg, reverse=True)
 
 

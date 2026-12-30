@@ -156,6 +156,27 @@ class Journal(unittest.TestCase):
         with target.open() as pg:
             self.assertIsNone(pg.execute("SELECT to_regclass('notes')").fetchone()[0])
 
+    def test_original_btc_samples_survive_rehearsal_import_and_export(self):
+        target = self.pg_target()
+        seed(self.db)
+        tick = (T,9007199254740993,T-.25,T+.1,34567.125,.000001,34567.1,34567.15)
+        with self.db:
+            self.db.execute("""CREATE TABLE IF NOT EXISTS btc_samples (
+                second INTEGER PRIMARY KEY, sequence INTEGER, exchange REAL,
+                received REAL, price REAL, size REAL, bid REAL, ask REAL)""")
+            self.db.execute('INSERT INTO btc_samples VALUES (?,?,?,?,?,?,?,?)',tick)
+        migration.migrate(target,rehearsal=True)
+        self.assertFalse(self.path.with_suffix('.postgres').exists())
+        migration.migrate(target)
+        with target.open(readonly=True) as pg:
+            self.assertEqual(pg.execute('SELECT * FROM btc_samples').fetchall(),[tick])
+            receipt = pg.execute('SELECT manifest FROM migration_receipt').fetchone()[0]
+            self.assertEqual(receipt['btc_samples'],list(migration.digest([tick])))
+        with closing(sqlite3.connect(':memory:')) as copy:
+            migration.export_sqlite(target,copy)
+            self.assertEqual(copy.execute('SELECT * FROM btc_samples').fetchall(),[tick])
+            self.assertEqual(copy.execute('PRAGMA integrity_check').fetchall(),[('ok',)])
+
     def test_atomic_migration_and_recovery(self):
         target = self.pg_target()
         seed(self.db)
@@ -185,6 +206,8 @@ class Journal(unittest.TestCase):
             migration.migrate(target)
             with closing(sqlite3.connect(':memory:')) as copy:
                 db.backup(copy)
+                self.assertIsNone(copy.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='btc_samples'").fetchone())
                 self.assertEqual(copy.execute('SELECT body FROM notes').fetchone(),('line 1\né',))
                 self.assertEqual(copy.execute('SELECT max(seq) FROM events').fetchone(),(97,))
                 self.assertEqual(copy.execute('SELECT sequence FROM tape_ticks').fetchone(),(9007199254740993,))

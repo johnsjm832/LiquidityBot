@@ -114,3 +114,25 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(cycles[0],dict(at=NOW+3,cleanup_error='SQLITE_BUSY'))
             self.assertEqual(cycles[1],{'at':NOW+3,MSG['product_id']:NOW+3})
             self.assertEqual(writer.execute('SELECT stamp FROM crypto_minutes').fetchall(),[(NOW-120,)])
+
+    def test_sample_and_pending_ticks_share_one_commit(self):
+        from btc_stream import init_crypto, record
+        with closing(sqlite3.connect(':memory:')) as db:
+            init_crypto(db)
+            tick = Ticker().accept(MSG,NOW)
+            pending = [(NOW-.5,'ETH-USD',NOW-.6,30,31,4)]
+            db.execute("""CREATE TRIGGER reject BEFORE INSERT ON crypto_quotes
+                          BEGIN SELECT RAISE(ABORT,'sample rejected'); END""")
+            with self.assertRaises(sqlite3.IntegrityError):
+                record(db,'BTC-USD',tick,pending)
+            self.assertEqual(len(pending),1)
+            self.assertEqual(db.execute('SELECT count(*) FROM fast_ticks').fetchone(),(0,))
+            db.execute('DROP TRIGGER reject')
+            trace = []
+            db.set_trace_callback(trace.append)
+            record(db,'BTC-USD',tick,pending)
+            self.assertFalse(pending)
+            self.assertEqual(trace.count('COMMIT'),1)
+            self.assertEqual(db.execute('SELECT sequence FROM fast_ticks ORDER BY received').fetchall(),
+                             [(4,),(5,)])
+            self.assertEqual(db.execute('SELECT sequence FROM crypto_quotes').fetchall(),[(5,)])

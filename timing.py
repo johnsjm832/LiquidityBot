@@ -1,4 +1,5 @@
 """Research-only independent entry clocks, quote costs and like-for-like diagnostics."""
+import json
 from math import ceil
 from statistics import median
 from flex import aggregate
@@ -10,12 +11,15 @@ VERSION = 'stream-1'
 
 def candidate(db, pair, bar, trend):
     # Prefer the longest qualifying clock. Every test uses fully closed bars.
-    rows = db.execute("""SELECT stamp,o,h,l,c,v FROM crypto_minutes
-            WHERE stamp>=? AND stamp<? AND product=? AND v>0 ORDER BY stamp""",
-            (bar-6*3600,bar,pair)).fetchall()
+    rows = None
     for size,name in zip((60,15,5,1),reversed(RULES[pair])):
         if bar%(size*60):
             continue
+        if rows is None:
+            # Six bars of the longest clock due cover every shorter fallback.
+            rows = db.execute("""SELECT stamp,o,h,l,c,v FROM crypto_minutes
+                WHERE stamp>=? AND stamp<? AND product=? AND v>0 ORDER BY stamp""",
+                (bar-6*size*60,bar,pair)).fetchall()
         data = rows[-6*size:]
         if len(data)!=6*size or any(r[0]!=bar-(len(data)-i)*60 for i,r in enumerate(data)):
             continue
@@ -65,12 +69,35 @@ def distribution(values):
                 p99=round(ordered[ceil(.99*n)-1],3))
 
 
+def timestamp(token):
+    """Restore JSON integer timestamps as integers and decimal timestamps as floats."""
+    return int(token) if token.isdigit() else float(token)
+
+
 def diagnostics(db, now, records, book):
     start = int(now-86400)
-    recent = records(db,'bar>=?',(start,),book)
-    current = [r for r in recent if r.get('version')==VERSION]
-    timed = [r['seen']-r['bar'] for r in current if 'regime' in r]
-    closes = db.execute('SELECT delay,status FROM minute_audit WHERE stamp>=?',(start,)).fetchall()
+    # Only closed positions need full payloads. Extract time tokens as text so
+    # Python rounds the original decimals exactly as it does in json.loads.
+    rows = db.execute(f"""SELECT bar, json_type(payload,'$.regime'), payload -> '$.seen',
+        payload -> '$.at', CASE WHEN state='closed' THEN payload END FROM {book}
+        WHERE bar>=? AND json_extract(payload,'$.version')=?""", (start,VERSION))
+    timed, fills, settled = [], [], []
+    missed = 0
+    for bar, regime, seen, at, closed in rows:
+        if regime is None:
+            missed += 1
+        else:
+            timed.append(timestamp(seen)-bar)
+        if at is not None:
+            fills.append(timestamp(at)-bar)
+        if closed is not None:
+            settled.append(json.loads(closed))
+    closes = []
+    repairs = 0
+    for delay,status in db.execute('SELECT delay,status FROM minute_audit WHERE stamp>=?',(start,)):
+        if status in ('stream','confirmed','corrected'):
+            closes.append(delay)
+        repairs += status in ('repaired','corrected')
     matched = []
     def index(name):
         return {(r['pair'],r['bar']):r for r in records(db,"bar>=? AND state='closed'",(start,),name)
@@ -81,13 +108,10 @@ def diagnostics(db, now, records, book):
         matched.append(dict(pair=pair,n=len(keys),control=sum(control[k]['net'] for k in keys),
                             adaptive=sum(adaptive[k]['net'] for k in keys)))
     armed = [r for r in adaptive.values() if r.get('armed')]
-    settled = [r for r in current if r['state']=='closed']
     return dict(closed=len(settled),net=sum(r['net'] for r in settled),
                 stressed=sum(r['double_fee_net'] for r in settled),
                 spreads=sum(r['spread_cost'] for r in settled),
-                decision=distribution(timed),missed=len(current)-len(timed),
-                fill=distribution([r['at']-r['bar'] for r in current if 'at' in r]),
-                close=distribution([d for d,s in closes if s in ('stream','confirmed','corrected')]),
-                repairs=sum(s in ('repaired','corrected') for d,s in closes),
+                decision=distribution(timed),missed=missed,fill=distribution(fills),
+                close=distribution(closes),repairs=repairs,
                 matched=matched,armed=len(armed),
                 difference=sum(r.get('cost_net',r['net'])-r['net'] for r in armed))

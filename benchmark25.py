@@ -42,12 +42,15 @@ def archive(db, now, books):
             r = json.loads(payload)
             if 'quote_count' in r:
                 intervals.add((r['pair'],max(now-90,r['at']),min(now,r.get('out',now))))
+    # Keep the full primary-key sort order, including tied receipt times.
+    # SQLite otherwise drops the constant product from ORDER BY and sorts
+    # sequence ties in a temporary B-tree. Unary + leaves the text key intact.
     for pair,lo,hi in intervals:
         for source, dest, extra in (('fast_ticks','tape_ticks',',sequence'),('fast_quotes','tape25','')):
             db.execute(f"""INSERT OR IGNORE INTO {dest}
                 SELECT product,received,exchange,bid,ask{extra} FROM {source}
-                WHERE product=? AND received BETWEEN ? AND ? AND {live_bars.FRESH}
-                ORDER BY received{extra}""",(pair,lo,hi))
+                WHERE +product=? AND received BETWEEN ? AND ? AND {live_bars.FRESH}
+                ORDER BY received,product{extra}""",(pair,lo,hi))
     for table in ('tape25','tape_ticks'):
         db.execute(f"DELETE FROM {table} WHERE received<?",(now-7*DAY,))
     # Legacy quotes age out first. Do not migrate or rewrite the existing journal.

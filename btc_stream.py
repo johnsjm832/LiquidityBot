@@ -76,14 +76,19 @@ def init_crypto(db):
             product TEXT PRIMARY KEY, before INTEGER)''')
 
 
-def record(db,product,tick):
+def record(db,product,tick,pending=None):
+    """Commit prior ticks, the new quote and its five-second sample together."""
     bucket = int(tick['received'])//5*5
     with db:
+        if pending:
+            db.executemany(live_bars.INSERT_TICK,pending)
         db.execute(live_bars.INSERT_TICK,
                    (tick['received'], product, tick['exchange'], tick['bid'], tick['ask'], tick['sequence']))
         db.execute('INSERT OR IGNORE INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?)',
                    (bucket,product,tick['sequence'],tick['exchange'],tick['received'],
                     tick['price'],tick['size'],tick['bid'],tick['ask']))
+    if pending:
+        pending.clear()
 
 
 def stream(path, tickers, heartbeats=None):
@@ -130,15 +135,15 @@ def stream(path, tickers, heartbeats=None):
                         tick = ticker.accept(msg,now)
                         if not tick:
                             continue
-                        batch.append((now,product,tick['exchange'],tick['bid'],tick['ask'],tick['sequence']))
                         last_good = time.monotonic()
                         if last_good-started>30:
                             delay = 1
                         bucket = int(now)//5
                         if bucket!=last_sample.get(product):
-                            live_bars.flush(db,batch,now)
-                            record(db,product,tick)
+                            record(db,product,tick,batch)
                             last_sample[product] = bucket
+                        else:
+                            batch.append((now,product,tick['exchange'],tick['bid'],tick['ask'],tick['sequence']))
                         if now-last_report.get(product,0)>=300:
                             print('Coinbase',product,'ticker active',ticker.count,
                                   'spread',tick['spread'],'age_ms',round((now-tick['exchange'])*1000),

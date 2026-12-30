@@ -1,11 +1,13 @@
 """Authenticated observation journal, no trading endpoints."""
-import base64, hmac, sqlite3, time, threading
+import journal
+import base64, hmac, time, threading
 from contextlib import closing
-from btc_stream import PRODUCTS, Ticker, init_crypto, stream
-from crypto_history import archive, coverage
+from btc_stream import PRODUCTS, Ticker, stream
+from crypto_history import coverage
+from archive_worker import supervise
 import paper
 import telemetry
-from monitor import init, collect, readiness
+from monitor import collect, readiness
 from datetime import datetime
 from sessions import NY
 import json
@@ -64,12 +66,12 @@ class Handler(BaseHTTPRequestHandler):
         route, _, query = self.path.partition('?')
         if route == '/paper':
             try:
-                with closing(sqlite3.connect(self.server.db)) as db:
+                with closing(journal.connect(self.server.db)) as db:
                     info = paper.report(db, query, time.time(), self.server.paper_beat['at'], self.server.research_beat)
                 return self.reply(200, json.dumps(info, allow_nan=False).encode())
             except ValueError:
                 return self.reply(400)
-            except sqlite3.Error:
+            except journal.ERRORS:
                 return self.reply(503)
         if self.path=='/markets':
             now = time.time()
@@ -80,15 +82,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,self.server.page,'text/html; charset=utf-8')
         if self.path in ('/journal','/readyz'):
             try:
-                with closing(sqlite3.connect(self.server.db)) as db:
+                with closing(journal.connect(self.server.db)) as db:
                     counts = coverage(db,time.time())
                     rows = {k:json.loads(v) for k,v in db.execute(
                         'SELECT id,payload FROM sessions ORDER BY id DESC LIMIT 120')}
                     if self.path=='/journal':
-                        for key,stamp,body in db.execute('SELECT * FROM notes ORDER BY rowid DESC LIMIT 500'):
+                        for key,stamp,body in db.execute('SELECT id,stamp,body FROM notes ORDER BY rowid DESC LIMIT 500'):
                             if key in rows:
                                 rows[key].setdefault('notes',[]).append([stamp,body])
-            except (sqlite3.Error, ValueError):
+            except (*journal.ERRORS, ValueError):
                 return self.reply(503,b'{"ready":false,"problems":["Journal unavailable"]}')
             counts = {k:v for k,v in counts.items() if k in PRODUCTS}
             status = self.server.status.copy()
@@ -123,22 +125,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(400)
         except (ValueError,KeyError,AttributeError,TypeError):
             return self.reply(400)
-        with closing(sqlite3.connect(self.server.db)) as db, db:
+        with closing(journal.connect(self.server.db)) as db, db:
             if not db.execute('SELECT 1 FROM sessions WHERE id=?',(key,)).fetchone():
                 return self.reply(404)
-            db.execute('INSERT INTO notes VALUES (?,?,?)',(key,int(time.time()),body))
+            db.execute('INSERT INTO notes(id,stamp,body) VALUES (?,?,?)',(key,int(time.time()),body))
         self.reply(201,b'{}')
 
 
 def server(port,path,password):
     if len(password)<16:
         raise ValueError('Set DASHBOARD_PASSWORD of 16+ characters')
-    with closing(sqlite3.connect(path)) as db:
-        # Single mounted journal. Readers must not stall the quote writer.
-        db.execute('PRAGMA journal_mode=WAL').fetchone()
-        init(db)
-        init_crypto(db)
-        paper.init_paper(db)
+    if not isinstance(path, journal.Postgres):
+        with closing(journal.connect(path)) as db:
+            db.execute('PRAGMA journal_mode=WAL').fetchone()
+            journal.initialize(db)
     app = ThreadingHTTPServer(('0.0.0.0',port),Handler)
     app.tickers = {p:Ticker(p) for p in PRODUCTS}
     app.auth = b'Basic '+base64.b64encode(('research:'+password).encode())
@@ -163,10 +163,18 @@ if __name__=='__main__':
         os.setgroups([])
         os.setgid(65532)
         os.setuid(65532)
-    with server(int(os.getenv('PORT','8080')),'/data/research.db',os.environ['DASHBOARD_PASSWORD']) as app:
+    try:
+        target = journal.select('/data/research.db')
+    except Exception as exc:
+        telemetry.emit('lb_startup_failed',level='error',error=type(exc).__name__,
+                       sqlstate=getattr(exc,'sqlstate',None))
+        raise SystemExit(1) from None
+    with server(int(os.getenv('PORT','8080')),target,os.environ['DASHBOARD_PASSWORD']) as app:
+        if os.getenv('LB_JOURNAL') == 'validate':
+            threading.Thread(target=journal.rehearse,args=(app.db,),daemon=True).start()
         threading.Thread(target=collect,args=(app.db,app.status,app.heartbeat),daemon=True).start()
         threading.Thread(target=stream,args=(app.db,app.tickers,app.ws_beats),daemon=True).start()
-        threading.Thread(target=archive,args=(app.db,app.archive_beat),daemon=True).start()
+        threading.Thread(target=supervise,args=(app.db,app.archive_beat),daemon=True).start()
         threading.Thread(target=paper.run,args=(app.db,app.paper_beat),daemon=True).start()
         threading.Thread(target=paper.run_research,args=(app.db,app.research_beat),daemon=True).start()
         threading.Thread(target=telemetry.watch,args=(app,),daemon=True).start()

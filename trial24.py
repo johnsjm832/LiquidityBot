@@ -17,8 +17,9 @@ def init(db):
 
 def persist(db, trial):
     done = all('out' in a for a in trial['arms'].values())
-    db.execute('INSERT OR REPLACE INTO exit_trials VALUES(?,?,?,?,?)',
-               (trial['book'],trial['bar'],trial['pair'],done,json.dumps(trial, allow_nan=False)))
+    db.execute('''INSERT INTO exit_trials VALUES(?,?,?,?,?) ON CONFLICT(book,bar,pair)
+               DO UPDATE SET done=excluded.done,payload=excluded.payload''',
+               (trial['book'],trial['bar'],trial['pair'],int(done),json.dumps(trial, allow_nan=False)))
 
 
 def start(db, row, book):

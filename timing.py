@@ -1,4 +1,5 @@
 """Research-only independent entry clocks, quote costs and like-for-like diagnostics."""
+import journal
 import json
 from math import ceil
 from statistics import median
@@ -78,9 +79,10 @@ def diagnostics(db, now, records, book):
     start = int(now-86400)
     # Only closed positions need full payloads. Extract time tokens as text so
     # Python rounds the original decimals exactly as it does in json.loads.
-    rows = db.execute(f"""SELECT bar, json_type(payload,'$.regime'), payload -> '$.seen',
-        payload -> '$.at', CASE WHEN state='closed' THEN payload END FROM {book}
-        WHERE bar>=? AND json_extract(payload,'$.version')=?""", (start,VERSION))
+    regime_field, seen_field, at_field, version_field = journal.fields(db)
+    rows = db.execute(f"""SELECT bar, {regime_field}, {seen_field},
+        {at_field}, CASE WHEN state='closed' THEN payload END FROM {book}
+        WHERE bar>=? AND {version_field}=?""", (start,VERSION))
     timed, fills, settled = [], [], []
     missed = 0
     for bar, regime, seen, at, closed in rows:

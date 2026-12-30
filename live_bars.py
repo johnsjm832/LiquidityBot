@@ -1,4 +1,5 @@
 """Coinbase match aggregation and short-lived execution quotes."""
+import journal
 import json
 import math
 import time
@@ -9,7 +10,12 @@ wake = Event()
 SKEW = 2
 SETTLE = 600
 FRESH = f'received-exchange BETWEEN {-SKEW} AND 5'
-INSERT_TICK = 'INSERT OR IGNORE INTO fast_ticks VALUES(?,?,?,?,?,?)'
+INSERT_TICK = 'INSERT INTO fast_ticks VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING'
+
+
+UPSERT_BAR = '''INSERT INTO crypto_minutes VALUES(?,?,?,?,?,?,?)
+    ON CONFLICT(stamp,product) DO UPDATE SET o=excluded.o,h=excluded.h,
+    l=excluded.l,c=excluded.c,v=excluded.v'''
 
 
 def init_live(db):
@@ -80,11 +86,11 @@ class Matches:
             status = 'gap' if t in self.bad else 'stream' if b else 'empty'
             self.bad = {x for x in self.bad if x>t}
             with db:
-                inserted = db.execute('INSERT OR IGNORE INTO minute_audit VALUES(?,?,?,?,?,?,?)',
+                inserted = db.execute('INSERT INTO minute_audit VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
                     (t,self.product,now,stamp,now-t-60,status,json.dumps(b))).rowcount
                 if inserted and status=='stream':
                     # REST may have won the race to publish this minute.
-                    db.execute('INSERT OR REPLACE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',
+                    db.execute(UPSERT_BAR,
                                (t,self.product,*b))
                 elif inserted and db.execute("""SELECT 1 FROM crypto_minutes
                         WHERE stamp=? AND product=? AND v>0""",(t,self.product)).fetchone():
@@ -106,6 +112,7 @@ def flush(db, batch, now, clean=False):
 def quote_rows(db, pair, start, now, sequence=None):
     """Order by receipt and break ties with sequence. Deduplicate the five-second sample."""
     # The old hot buffer has no sequence. Use the matching sample when available.
+    bucket = 'CAST(floor(f.received/5) AS BIGINT)' if isinstance(db,journal.Session) else 'CAST(f.received/5 AS INTEGER)'
     return db.execute(f"""
         SELECT received,exchange,bid,ask,sequence FROM fast_ticks
         WHERE received>=:start AND received<=:now AND product=:pair AND {FRESH}
@@ -116,9 +123,9 @@ def quote_rows(db, pair, start, now, sequence=None):
         UNION SELECT received,exchange,bid,ask,NULL FROM fast_quotes f
         WHERE received>:start AND received<=:now AND product=:pair AND {FRESH}
           AND NOT EXISTS (SELECT 1 FROM crypto_quotes c
-              WHERE c.bucket=CAST(f.received/5 AS INTEGER)*5 AND c.product=f.product
+              WHERE c.bucket={bucket}*5 AND c.product=f.product
               AND c.received=f.received)
-        ORDER BY received,sequence""",
+        ORDER BY received,sequence NULLS FIRST""",
         dict(start=start,now=now,bucket=int(start)//5*5,pair=pair,seq=sequence))
 
 
@@ -136,12 +143,16 @@ def advances(row, stamp, exchange, sequence):
 def reconcile(db, rows, now=None):
     """Refresh overlapping REST windows without changing the original stream evidence."""
     now = time.time() if now is None else now
-    for t,product,*bar in rows:
-        if bar[-1] <= 0:
-            continue
-        check = db.execute("""SELECT status,original,o,h,l,c,v FROM minute_audit
-            LEFT JOIN crypto_minutes USING(stamp,product) WHERE stamp=? AND product=?""",
-            (t,product)).fetchone()
+    positive = [row for row in rows if row[-1]>0]
+    checks = {}
+    for pair in {row[1] for row in positive}:
+        times = [row[0] for row in positive if row[1]==pair]
+        scan = db.execute("""SELECT stamp,status,original,o,h,l,c,v FROM minute_audit
+            LEFT JOIN crypto_minutes USING(stamp,product)
+            WHERE product=? AND stamp BETWEEN ? AND ?""",(pair,min(times),max(times)))
+        checks.update({(t,pair):values for t,*values in scan})
+    for t,product,*bar in positive:
+        check = checks.get((t,product))
         if not check:
             continue
         status, raw, *stored = check
@@ -157,7 +168,7 @@ def reconcile(db, rows, now=None):
             # A usable gap repair is available immediately and remains revisable.
             resolved = 'repaired'
         if stored != bar:
-            db.execute('INSERT OR REPLACE INTO crypto_minutes VALUES(?,?,?,?,?,?,?)',(t,product,*bar))
+            db.execute(UPSERT_BAR,(t,product,*bar))
         if resolved != status:
             db.execute('UPDATE minute_audit SET status=? WHERE stamp=? AND product=?',
                        (resolved,t,product))

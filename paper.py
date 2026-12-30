@@ -1,6 +1,6 @@
 """Builds 18–20. Long-only forward simulation from received Coinbase data. No orders."""
+import journal
 import json
-import sqlite3
 import time
 from decimal import Decimal as D
 from urllib.parse import parse_qs
@@ -34,6 +34,8 @@ def interval(book):
 
 
 def init_paper(db):
+    if isinstance(db, journal.Session):
+        return  # PostgreSQL schema is created atomically at import.
     with db:
         trial24.init(db)
         benchmark25.init(db)
@@ -44,11 +46,14 @@ def init_paper(db):
 
 
 def save(db, row, book='paper18'):
-    db.execute(f'INSERT OR REPLACE INTO {book} VALUES (?,?,?,?,?)',
+    db.execute(f'''INSERT INTO {book} VALUES (?,?,?,?,?) ON CONFLICT(bar,pair)
+                  DO UPDATE SET state=excluded.state,payload=excluded.payload,closed_at=excluded.closed_at''',
                (row['bar'], row['pair'], row['state'], json.dumps(row, allow_nan=False), row.get('out')))
 
 
 def records(db, where, args=(), book='paper18'):
+    if where == '1':
+        where = 'TRUE'
     return [json.loads(r[0]) for r in db.execute(
         f'SELECT payload FROM {book} WHERE '+where, args)]
 
@@ -227,7 +232,7 @@ def step(db, now=None, book='paper18'):
     products = products_for(book)
     requested = time.monotonic()
     with db:
-        db.execute('BEGIN IMMEDIATE')
+        journal.write_lock(db)
         lock_ms = round((time.monotonic()-requested)*1000, 2)
         live = now is None
         if live:
@@ -330,7 +335,7 @@ def due(db, book, stamp):
 
 
 def run(path, beat):
-    db = sqlite3.connect(path)
+    db = journal.connect(path)
     logged = 0
     while True:
         try:
@@ -378,7 +383,7 @@ def research_cycle(db, beat, now=None):
 
 
 def run_research(path, beat):
-    db = sqlite3.connect(path, timeout=1)
+    db = journal.connect(path, timeout=1)
     while True:
         try:
             research_cycle(db, beat)
@@ -403,7 +408,7 @@ def report(db, query, now, beat, research_beat=None):
         raise ValueError('pair')
     period = interval(book)
     bar = int(now//period)*period
-    db.execute('BEGIN')
+    db.execute('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' if isinstance(db,journal.Session) else 'BEGIN')
     latest = {r['pair']:r for r in records(db, 'bar=?', (bar,),book)}
     _, room, left = budget(db, now, book)
     rows = records(db, "state IN ('open','closed') ORDER BY bar DESC,pair",book=book)

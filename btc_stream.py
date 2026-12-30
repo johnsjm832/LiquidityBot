@@ -1,8 +1,8 @@
 """Public Coinbase Exchange ticker. Isolated from candle decisions and broker access."""
+import journal
 import json
 import live_bars
 import math
-import sqlite3
 import time
 from contextlib import closing
 from datetime import datetime
@@ -63,6 +63,8 @@ class Ticker:
 
 
 def init_crypto(db):
+    if isinstance(db, journal.Session):
+        return
     live_bars.init_live(db)
     with db:
         db.execute('''CREATE TABLE IF NOT EXISTS crypto_quotes (
@@ -72,6 +74,12 @@ def init_crypto(db):
         db.execute('''CREATE TABLE IF NOT EXISTS crypto_minutes (
             stamp INTEGER, product TEXT, o REAL,h REAL,l REAL,c REAL,v REAL,
             PRIMARY KEY(stamp,product)) WITHOUT ROWID''')
+        db.execute('''CREATE TABLE IF NOT EXISTS kraken_shadow (
+            stamp INTEGER, product TEXT, o REAL,h REAL,l REAL,c REAL,v REAL,
+            received REAL, PRIMARY KEY(stamp,product)) WITHOUT ROWID''')
+        db.execute('''CREATE TABLE IF NOT EXISTS rest_observations (
+            stamp INTEGER, product TEXT, o REAL,h REAL,l REAL,c REAL,v REAL,
+            received REAL, PRIMARY KEY(stamp,product)) WITHOUT ROWID''')
         db.execute('''CREATE TABLE IF NOT EXISTS backfill (
             product TEXT PRIMARY KEY, before INTEGER)''')
 
@@ -84,7 +92,7 @@ def record(db,product,tick,pending=None):
             db.executemany(live_bars.INSERT_TICK,pending)
         db.execute(live_bars.INSERT_TICK,
                    (tick['received'], product, tick['exchange'], tick['bid'], tick['ask'], tick['sequence']))
-        db.execute('INSERT OR IGNORE INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?)',
+        db.execute('INSERT INTO crypto_quotes VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
                    (bucket,product,tick['sequence'],tick['exchange'],tick['received'],
                     tick['price'],tick['size'],tick['bid'],tick['ask']))
     if pending:
@@ -97,7 +105,7 @@ def stream(path, tickers, heartbeats=None):
     last_sample, last_report = {}, {}
     while True:
         try:
-            with closing(sqlite3.connect(path)) as db:
+            with closing(journal.connect(path)) as db:
                 init_crypto(db)
                 with connect(URL,open_timeout=10,close_timeout=3) as ws:
                     ws.send(SUBSCRIBE)

@@ -40,3 +40,8 @@
 !trial24.py
 !benchmark25.py
 !test_benchmark25.py
+!archive_worker.py
+!journal.py
+!migration.py
+!validation_feed.py
+!test_journal.py

@@ -93,6 +93,15 @@ class Journal(unittest.TestCase):
         self.assertEqual(self.db.execute('SELECT count(*) FROM rest_observations').fetchone(),(1,))
         self.assertEqual(self.db.execute('SELECT state FROM paper18').fetchone(),('data gap',))
 
+    def test_shadow_pair_discovery_uses_default_spot_endpoint(self):
+        with patch('validation_feed.urlopen') as request:
+            response = request.return_value.__enter__.return_value
+            response.read.return_value = (
+                b'{"error":[],"result":{"XXBTZUSD":{"status":"online","wsname":"XBT/USD"}}}')
+            self.assertEqual(validation_feed.pairs(),{BTC:'XXBTZUSD'})
+            self.assertEqual(request.call_args.args[0].full_url,
+                             'https://api.kraken.com/0/public/AssetPairs')
+
     def test_shadow_isolation(self):
         spot = {'XXBTZUSD':dict(status='online',wsname='XBT/USD'),
                 'TAOEUR':dict(status='online',wsname='TAO/EUR'),

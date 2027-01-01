@@ -11,7 +11,9 @@ from btc_stream import PRODUCTS
 
 
 def public(method, **params):
-    url = 'https://api.kraken.com/0/public/'+method+'?'+urlencode(params)
+    url = 'https://api.kraken.com/0/public/'+method
+    if params:
+        url += '?'+urlencode(params)
     with urlopen(Request(url,headers={'User-Agent':'LiquidityBot/1.0'}),timeout=8) as response:
         body = json.load(response)
     if body['error']:
@@ -20,7 +22,7 @@ def public(method, **params):
 
 
 def pairs():
-    spot = public('AssetPairs', aclass='currency')
+    spot = public('AssetPairs')
     wanted = {p.replace('BTC-', 'XBT-').replace('-', '/'): p for p in PRODUCTS}
     return {wanted[info['wsname']]: key for key,info in spot.items()
             if info.get('wsname') in wanted and info.get('status')=='online'}
